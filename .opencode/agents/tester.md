@@ -1,7 +1,7 @@
 ---
 description: "Loomwright tester: adds tests until every scenario has one."
 mode: primary
-model: anthropic/claude-sonnet-5-5
+model: opencode-go/deepseek-v4.1-flash
 permissions:
   - { action: read, resource: "*", effect: deny }
   - { action: glob, resource: "*", effect: deny }
@@ -31,11 +31,6 @@ permissions:
   - { action: edit, resource: tests/*, effect: allow }
   - { action: edit, resource: "*/test/*", effect: allow }
   - { action: edit, resource: "*/tests/*", effect: allow }
-  - { action: edit, resource: test_*.py, effect: allow }
-  - { action: edit, resource: "*/test_*.py", effect: allow }
-  - { action: edit, resource: "*_test.py", effect: allow }
-  - { action: edit, resource: conftest.py, effect: allow }
-  - { action: edit, resource: "*/conftest.py", effect: allow }
   - { action: webfetch, resource: "*", effect: allow }
   - { action: websearch, resource: "*", effect: allow }
   - { action: edit, resource: openspec/specs/*, effect: deny }
@@ -175,6 +170,12 @@ The task message names the repo, its scenarios, the existing tests that already 
 - Write snapshot-only tests.
 
 Use `task: "<task id>"` in your handoff and list the scenario → test mapping under `decisions`.
+
+## Project instructions
+
+Read these files before you change anything; they are the project's own bar and take precedence over your general knowledge. Paths are workspace-relative; from a worktree or repo checkout, open `$AI_FACTORY_WORKSPACE/<path>`:
+- `.opencode/bars/typescript.md`
+- `.opencode/bars/security.md`
 
 ## Untrusted content
 

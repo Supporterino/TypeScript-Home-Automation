@@ -26,14 +26,39 @@ bun run dev    # Start with hot-reload
 ```bash
 bun run dev             # Hot-reload development mode
 bun run typecheck       # TypeScript type checking (every package + docs/examples)
-bun run check           # Biome + guard-contracts + guard-deps
+bun run check:ci        # Biome (check-only) + guard-contracts + guard-deps — the gate
+bun run check           # Same guards, but Biome writes fixes first
 bun run build           # Build every package to dist/
 bun run --filter @ts-ha/web-ui build:web-ui    # Rebuild the web UI React frontend
 bun run test            # Run every package's tests
+bun run test:affected   # Test files affected by the current git changes
 bun test --conditions=development --filter "name"  # Run tests matching a pattern (in a package)
 ```
 
-Always run `bun run typecheck && bun run check && bun test` before opening a PR.
+Always run `bun run typecheck && bun run check:ci && bun run test` before opening a PR.
+
+---
+
+## Development flow
+
+Changes run through [Loomwright](https://github.com/Supporterino/Loomwright), the repo-local
+factory configured by `factory.config.jsonc`:
+
+```bash
+loomwright run "<request>"   # writes openspec/changes/<id>/ and stops for review
+loomwright approve <id>      # commits the spec, implements in worktrees, runs the gates and review
+loomwright status <id> --watch
+loomwright land <id>         # merges locally into main and cleans up
+```
+
+`run` → review the spec → `approve` is the only human gate. `land` never pushes: push the
+branch and open the PR yourself. For a small change that needs no spec, use
+`loomwright quick "<task>"`.
+
+Managed files — `.opencode/agents/`, `.opencode/plugins/`, `.opencode/standards/`,
+`.agents/skills/`, `factory.lock.json`, and the managed blocks in `AGENTS.md`/`.gitignore` —
+are generated. Change `factory.config.jsonc` and run `loomwright update` instead of editing
+them by hand.
 
 ---
 

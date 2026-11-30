@@ -1,7 +1,7 @@
 ---
 description: "Loomwright reviewer: per-repo review against scenarios and standards."
 mode: primary
-model: anthropic/claude-opus-5-5
+model: opencode-go/deepseek-v4.1-flash
 permissions:
   - { action: read, resource: "*", effect: deny }
   - { action: glob, resource: "*", effect: deny }
@@ -175,6 +175,12 @@ Only report what you verified in the code. Do not report formatting or lint issu
 Every problem becomes one entry in `findings` with `severity` (`must` = breaks a scenario, security or contract; `should` = real risk; `nice` = cleanup), `file`, `line`, `what` the code does, the `problem`, the `fix` and the `impact` if skipped. Use `task: "review:<repo>"`; `status: "done"` even when you report findings.
 
 A finding whose fix is a wording change in this change's proposal, design or specs (`openspec/changes/<id>/`) must set `file` to that spec path (and `line` when known), never to the code file where the mismatch shows. When code and spec disagree, flag the side that must change. The factory sends spec-path findings to the architect and code-path findings to an implementer.
+
+## Project instructions
+
+Read these files before you change anything; they are the project's own bar and take precedence over your general knowledge. Paths are workspace-relative; from a worktree or repo checkout, open `$AI_FACTORY_WORKSPACE/<path>`:
+- `.opencode/bars/typescript.md`
+- `.opencode/bars/security.md`
 
 # Add-on: Ponytail v5.3.2 (MIT, © DietrichGebert; vendored in .opencode/addons/ponytail)
 

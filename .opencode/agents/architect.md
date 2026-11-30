@@ -1,7 +1,7 @@
 ---
 description: "Loomwright architect: writes the OpenSpec change and context packs."
 mode: primary
-model: anthropic/claude-opus-5-5
+model: opencode-go/deepseek-v4.1-flash
 permissions:
   - { action: read, resource: "*", effect: deny }
   - { action: glob, resource: "*", effect: deny }
@@ -204,6 +204,12 @@ do not change intent, add requirements or remove scope. Keep `tasks.md` exactly 
 When asked to write context packs, write one file per task to `.factory/context/<change-id>/<task-id>.md`, under the token cap in the task message, containing: the task, the spec scenarios it covers, the contract excerpts it needs, the target symbols with file paths (line ranges are hints only), and the gate commands.
 
 Use `task: "design"`, `task: "reword"` or `task: "context-packs"` in your handoff and list every file you wrote.
+
+## Project instructions
+
+Read these files before you change anything; they are the project's own bar and take precedence over your general knowledge. Paths are workspace-relative; from a worktree or repo checkout, open `$AI_FACTORY_WORKSPACE/<path>`:
+- `.opencode/bars/typescript.md`
+- `.opencode/bars/security.md`
 
 ## Untrusted content
 

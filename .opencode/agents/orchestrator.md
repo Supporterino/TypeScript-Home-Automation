@@ -1,7 +1,7 @@
 ---
 description: "Loomwright intake: request to change id and summary. No tools."
 mode: primary
-model: anthropic/claude-sonnet-5-5
+model: opencode-go/deepseek-v4.1-flash
 permissions:
   - { action: read, resource: "*", effect: deny }
   - { action: glob, resource: "*", effect: deny }
@@ -151,6 +151,12 @@ Put them into the handoff `decisions`, one per line, in this exact form:
 - `repos: <name>, <name>`
 
 Use `task: "intake"`. If the request is ambiguous in a way that changes the scope, still choose the narrowest reasonable reading and list the question under `openQuestions`. The factory asks the user when a terminal is attached, then sends the answers back in the same session; otherwise it records the question and you proceed with the assumption.
+
+## Project instructions
+
+Read these files before you change anything; they are the project's own bar and take precedence over your general knowledge. Paths are workspace-relative; from a worktree or repo checkout, open `$AI_FACTORY_WORKSPACE/<path>`:
+- `.opencode/bars/typescript.md`
+- `.opencode/bars/security.md`
 
 ## Untrusted content
 

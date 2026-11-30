@@ -1,6 +1,6 @@
 # Security Bar — TypeScript Home Automation
 
-This document is the canonical security bar for this workspace. It is cited by the `ts-developer` and `ts-reviewer` agents and by `.opencode/bars/typescript.md`. Package-specific mechanics (the HTTP server's auth middleware, the web UI's session handling, the CLI's target/token store, MQTT credentials) stay in `docs/` and the root `AGENTS.md`; this document states the invariants every change must preserve.
+This document is the canonical security bar for this workspace. It is injected into every Loomwright session through `instructions.workspace` in `factory.config.jsonc` and referenced by `.opencode/bars/typescript.md`. Package-specific mechanics (the HTTP server's auth middleware, the web UI's session handling, the CLI's target/token store, MQTT credentials) stay in `docs/` and the root `AGENTS.md`; this document states the invariants every change must preserve.
 
 ## The bar
 

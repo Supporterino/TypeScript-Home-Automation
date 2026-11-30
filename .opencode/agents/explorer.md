@@ -1,7 +1,7 @@
 ---
 description: "Loomwright explorer: read-only, graph-first map of one repo."
 mode: primary
-model: anthropic/claude-haiku-5-5
+model: opencode-go/deepseek-v4.1-flash
 permissions:
   - { action: read, resource: "*", effect: deny }
   - { action: glob, resource: "*", effect: deny }
@@ -159,6 +159,12 @@ A summary of at most 40 lines inside your handoff `decisions`, covering:
 - test locations and conventions for the touched areas.
 
 Use `task: "explore:<repo>"`. Do not propose a design. Put uncertainty under `risks`.
+
+## Project instructions
+
+Read these files before you change anything; they are the project's own bar and take precedence over your general knowledge. Paths are workspace-relative; from a worktree or repo checkout, open `$AI_FACTORY_WORKSPACE/<path>`:
+- `.opencode/bars/typescript.md`
+- `.opencode/bars/security.md`
 
 ## Untrusted content
 

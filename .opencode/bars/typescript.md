@@ -1,6 +1,6 @@
 # TypeScript Bar — TypeScript Home Automation
 
-This document is the canonical, language-level TypeScript bar for this workspace. It is cited by the `ts-developer` and `ts-reviewer` agents and is deliberately scoped to TypeScript the language — not to any framework or package.
+This document is the canonical, language-level TypeScript bar for this workspace. It is injected into every Loomwright session through `instructions.workspace` in `factory.config.jsonc`, and it is deliberately scoped to TypeScript the language — not to any framework or package.
 
 It distils the [TypeScript Handbook — Do's and Don'ts](https://www.typescriptlang.org/docs/handbook/declaration-files/do-s-and-don-ts.html) and the [Google TypeScript Style Guide](https://google.github.io/styleguide/tsguide.html), adapted to this repo's Biome configuration and conventions. Where the two sources or the formatter disagree, the root `AGENTS.md` and `biome.json` win.
 
@@ -103,7 +103,7 @@ Formatting is owned by **Biome** (`bun run format` / `bun run lint` / `bun run c
 Run the workspace gate before declaring work done:
 
 ```bash
-bun run typecheck && bun run check && bun run test
+bun run typecheck && bun run check:ci && bun run test
 ```
 
-`bun run check` is Biome **plus** `guard-contracts` **plus** `guard-deps` — a dependency-direction or shared-contract violation fails the gate. When the React frontend changed, also run `bun run --filter @ts-ha/web-ui build:web-ui`. See the `ts-developer` agent for the per-package commands.
+`bun run check:ci` is Biome (check-only) **plus** `guard-contracts` **plus** `guard-deps` — a dependency-direction or shared-contract violation fails the gate. Use `bun run check` locally when you want Biome to write fixes. When the React frontend changed, also run `bun run --filter @ts-ha/web-ui build:web-ui`. See the root `AGENTS.md` § Build / Lint / Test Commands for the per-package commands.

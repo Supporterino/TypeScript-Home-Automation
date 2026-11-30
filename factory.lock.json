@@ -177,57 +177,57 @@
       "template": "agents/architect",
       "templateVersion": "1.4.0",
       "mode": "file",
-      "sha256": "b695d662e8f5d6c052782857b297844258875892d5f919b77f43e8a2fd8aaafd",
-      "blob": "897385cead8c6a94271ee2f992da7645bbd5e564"
+      "sha256": "3ce724e629d5b5d7472cfc45ea7601c01d15fb7dd09a289c5ef16ef81048c99f",
+      "blob": "555e05566a3a043beeb83f2473ed9fbf35f759d0"
     },
     ".opencode/agents/contract-reviewer.md": {
       "template": "agents/contract-reviewer",
       "templateVersion": "1.4.0",
       "mode": "file",
-      "sha256": "01d734e1e01760901c05239fc315e035b542522457c2fb9994a80661c4f7d9f0",
-      "blob": "2b0494fe99f6f549be3e35b7d7bb984f075c2463"
+      "sha256": "7a94a17bf1934429ee8e87562d7e67296a9b0f236f189add677db2389d5a4d52",
+      "blob": "aab9901a8be1e420ca023e369c3fc24d5c60d0eb"
     },
     ".opencode/agents/explorer.md": {
       "template": "agents/explorer",
       "templateVersion": "1.4.0",
       "mode": "file",
-      "sha256": "39ebdd4e78ae9f3d4b12e86f6b7e5b198b6efed8fe43b60cd661aebd6f173476",
-      "blob": "eecf500dd84ea0d7955067cce8fd25c742143af3"
+      "sha256": "1f442022f5000d435c0d864e0d3b46cef4978502ec91cae5266f63b7c7815fd3",
+      "blob": "ad737bda92371f1151878500f64dc70306759bf1"
     },
-    ".opencode/agents/implementer-typescript-home-automation.md": {
+    ".opencode/agents/implementer-ts-ha.md": {
       "template": "agents/implementer",
       "templateVersion": "1.4.0",
       "mode": "file",
-      "sha256": "1cd19c636b07fc2d5aa45a1e17a7ec2a9ebab893f44d4977b8515111da2b5e00",
-      "blob": "cec8727c53d89dda53cee5f42c6bbe59c75f3b47"
+      "sha256": "8929d14e9ac2d728eab1d4c31f503363490e90e9b65c1e269e3360a4bc057235",
+      "blob": "f40738022460f75c42d7c7fc6276b543fdb51973"
     },
     ".opencode/agents/orchestrator.md": {
       "template": "agents/orchestrator",
       "templateVersion": "1.4.0",
       "mode": "file",
-      "sha256": "506b28d140e29ec08519bd14a168e04095f311ccafbadfdd3a8d2d1cbd0aaf03",
-      "blob": "53fc318e52acd2992234b77741880a724b6ccb1a"
+      "sha256": "ebf40f723a7849e1da27fc94e29f19b8a68e9ecf1c7f6198a98d8ca9165e85e7",
+      "blob": "c6bc94f5de15826e10d54232736c2b71514b32a8"
     },
     ".opencode/agents/reviewer.md": {
       "template": "agents/reviewer",
       "templateVersion": "1.4.0",
       "mode": "file",
-      "sha256": "0faf05893aa740373c35a33beec8a830458ae1844f0a45bc476f04a4a6a6a337",
-      "blob": "30a990c744c1719d1508b201c429d6d4f20e3bd0"
+      "sha256": "c8ff65f2469b086e37db76759f017199df89d354c9046ef626942258b928e3ee",
+      "blob": "6cb946643c8ed8e265bb949780937a2315197464"
     },
     ".opencode/agents/tester.md": {
       "template": "agents/tester",
       "templateVersion": "1.4.0",
       "mode": "file",
-      "sha256": "aef46faf30d9ff088f2c257bd83b36bcc4c170c457e1259de55c13a85f9af9f9",
-      "blob": "2f769578a86e9937b236894b4a6b6367e670099a"
+      "sha256": "efc38bac5e88a5512676e863b632e77bba16c8010d873e16b5f3962d995b7ff6",
+      "blob": "0e585384fd39040d58c6aaeb185701382c7e4079"
     },
     ".opencode/opencode.jsonc": {
       "template": "opencode-config",
       "templateVersion": "1.4.0",
       "mode": "file",
-      "sha256": "f16876933c6cc301742e16c3cd8a0a827c6c700b962e1dc67d6a1c7b6938f6f8",
-      "blob": "9f93b1ed663ee2ca0f03c065ad9ab5e63d0bac97"
+      "sha256": "036e0292c40ec1cb1b48357922144fdb47f54d392952386000e92fdd1b336be4",
+      "blob": "ee7a16e842255b6fae2e350adbca66bbe0d0579b"
     },
     ".opencode/plugins/factory.js": {
       "template": "plugin",
@@ -310,8 +310,8 @@
       "template": "agents-md",
       "templateVersion": "1.4.0",
       "mode": "block",
-      "sha256": "15cd5c7b55e49e36e467cdd485d413a0c368907a6d9e5cc4ec836707dfce4f26",
-      "blob": "31531c46ada06f60075de8ddd5e16c4e1e9d44ff"
+      "sha256": "f94562a19703d16d7d74fa9b138e02ef1fdeb4427ee48a69223aba41c768fe59",
+      "blob": "1fbe94f721bde830310dea0434c079cb0e0f5ad2"
     }
   }
 }

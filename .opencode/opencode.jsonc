@@ -5,5 +5,9 @@
   "update": "disable",
   "websearch": {
     "provider": "random"
-  }
+  },
+  "instructions": [
+    ".opencode/bars/typescript.md",
+    ".opencode/bars/security.md"
+  ]
 }
