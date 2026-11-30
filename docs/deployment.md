@@ -127,7 +127,7 @@ The engine exposes health probes that integrate with Kubernetes pod lifecycle ma
 > **Option B — Multus CNI + macvlan (no hostNetwork):** Attach a secondary macvlan
 > interface with a LAN IP, then use the `bind` option in `HomekitServiceOptions` to
 > advertise mDNS only on that interface.  The pod keeps its cluster network for MQTT/HTTP.
-> See [HomeKit Bridge → Running in Docker / Kubernetes](services/homekit.md#running-in-docker--kubernetes).
+> See [HomeKit Bridge → Running in Docker / Kubernetes](services/homekit.md#running-in-docker-kubernetes).
 
 ### Pod manifest
 
@@ -201,6 +201,8 @@ See [Health Probes](http/health-probes.md) for response format details.
 
 - Enable `STATE_PERSIST=true` so automations retain their state across restarts.
 - Enable `DEVICE_REGISTRY_PERSIST=true` so the device list is available immediately on cold start (before Zigbee2MQTT sends the retained `bridge/devices` message).
+- Put the HomeKit bridge's `persistPath` on the **same durable volume as the state stores** (for example `/data/homekit-persist`). That directory holds the HAP pairing (`AccessoryInfo`), the accessory identifier cache (`IdentifierCache`), and `accessory-catalog.json` — the catalog that keeps every accessory's UUID stable across restarts. On an ephemeral path a restart loses pairing, identifier cache, and catalog together, and every accessory comes back as new to the Home app. See [HomeKit Bridge → Persistence](services/homekit.md#persistence).
+- **Rolling back to a pre-change build** re-enables destructive accessory removal and unused-ID purging; keep `persistPath` intact across the rollback, since an older build ignores `accessory-catalog.json` and an existing `IdentifierCache` without purge is harmless.
 - Back up `state.json`, `device-registry.json`, and `device-state.json` periodically — they are plain JSON files.
 - Each store keeps a rolling `*.bak` copy of its previous contents (`state.json.bak`, `device-registry.json.bak`, `device-state.json.bak`). Include these in the backup if you want the recovery fallback preserved alongside the primary; a missing `.bak` is recreated on the next save.
 - A `*.tmp` file (`state.json.tmp`, …) exists only during an in-progress write. It is transient and need not be backed up.

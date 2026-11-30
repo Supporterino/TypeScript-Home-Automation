@@ -15,8 +15,9 @@ export class ServiceRegistry {
   private readonly pluginLifecycleTimeoutMs: number;
 
   /**
-   * @param pluginLifecycleTimeoutMs Per-plugin `onStart`/`onStop` timeout in ms.
-   *   Defaults to {@link PLUGIN_LIFECYCLE_TIMEOUT_MS}. Overridable primarily for tests.
+   * @param pluginLifecycleTimeoutMs Per-plugin `onStart`/`onEngineReady`/`onStop`
+   *   timeout in ms. Defaults to {@link PLUGIN_LIFECYCLE_TIMEOUT_MS}. Overridable
+   *   primarily for tests.
    */
   constructor(pluginLifecycleTimeoutMs: number = PLUGIN_LIFECYCLE_TIMEOUT_MS) {
     this.pluginLifecycleTimeoutMs = pluginLifecycleTimeoutMs;
@@ -108,6 +109,42 @@ export class ServiceRegistry {
           );
         } catch (err) {
           this.logger?.error({ err, service: service.serviceKey }, "Service plugin onStart failed");
+        }
+      }
+    }
+  }
+
+  /**
+   * Call `onEngineReady()` on every registered `ServicePlugin` that implements it,
+   * in insertion order. Services without the hook are silently skipped.
+   *
+   * The hook is a prompt-return contract: a plugin that needs to wait for
+   * asynchronous work schedules it and returns, so the engine's readiness is
+   * never gated on an external system. Errors (including timeouts) in individual
+   * plugins are logged and do not prevent the remaining plugins from being notified.
+   */
+  async notifyEngineReady(context: CoreContext): Promise<void> {
+    for (const service of this.store.values()) {
+      if (isPlugin(service) && service.onEngineReady) {
+        const pluginContext: CoreContext = {
+          ...context,
+          logger: context.logger.child({ service: service.serviceKey }),
+        };
+        try {
+          this.logger?.info(
+            { service: service.serviceKey },
+            "Notifying service plugin of engine readiness",
+          );
+          await this.withTimeout(
+            service.onEngineReady(pluginContext),
+            this.pluginLifecycleTimeoutMs,
+            `${service.serviceKey} onEngineReady`,
+          );
+        } catch (err) {
+          this.logger?.error(
+            { err, service: service.serviceKey },
+            "Service plugin onEngineReady failed",
+          );
         }
       }
     }

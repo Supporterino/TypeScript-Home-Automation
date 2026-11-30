@@ -34,7 +34,8 @@ export interface DeviceSource {
   /**
    * Whether this source's backing service/configuration is present. `false`
    * means enumeration yields no devices and commands are rejected as
-   * unavailable, without the source throwing.
+   * unavailable, without the source throwing. This does not imply `start()`
+   * succeeded; the aggregate reports that separately as `DeviceSourceStatus.started`.
    */
   readonly available: boolean;
 

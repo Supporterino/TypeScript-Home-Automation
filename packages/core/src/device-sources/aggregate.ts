@@ -12,10 +12,25 @@ import type {
 } from "./device-source.js";
 import { parseQualifiedId } from "./qualified-id.js";
 
-/** Availability and enumeration readiness of one registered source, as reported by the aggregate. */
+/**
+ * Availability, start status, and enumeration readiness of one registered source,
+ * as reported by the aggregate.
+ */
 export interface DeviceSourceStatus {
   id: string;
+  /**
+   * Whether the source's backing service or configuration is present; see
+   * `DeviceSource.available`. A source that failed to start can still report `true`
+   * here, which is why `started` is reported separately.
+   */
   available: boolean;
+  /**
+   * Whether this aggregate started the source successfully. `false` means `start()`
+   * threw and the source was logged and omitted from the running set, or that the
+   * source was never asked to start — either way it will never enumerate, so a
+   * consumer waiting for enumeration must not wait on it.
+   */
+  started: boolean;
   /** Whether the source has completed an authoritative enumeration; see `DeviceSource.hasEnumerated`. */
   hasEnumerated: boolean;
 }
@@ -122,11 +137,15 @@ export class AggregateDeviceSource {
     return descriptor ? this.stamp(descriptor) : undefined;
   }
 
-  /** Report which sources exist, whether each is available, and whether it has enumerated. */
+  /**
+   * Report which sources exist, whether each is available and was started, and
+   * whether it has enumerated.
+   */
   sources(): DeviceSourceStatus[] {
     return this.allSources.map((source) => ({
       id: source.id,
       available: source.available,
+      started: this.started.has(source),
       hasEnumerated: source.hasEnumerated === true,
     }));
   }

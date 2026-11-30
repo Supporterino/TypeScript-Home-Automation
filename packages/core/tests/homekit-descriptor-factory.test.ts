@@ -440,6 +440,25 @@ describe("createAccessoryFromDescriptor", () => {
       );
       expect(created?.accessory.UUID).toBe("uuid-state:night_mode");
     });
+
+    it("uses a persisted UUID from the catalog instead of the derived seed", () => {
+      const created = factory.createAccessoryFromDescriptor(
+        descriptor({
+          source: "shelly",
+          id: "office_plug",
+          qualifiedId: "shelly:office_plug",
+          capabilities: [{ kind: "switch", property: "on", access: rw, valueType: "boolean" }],
+        }),
+        () => {},
+        undefined,
+        "1e2f3a4b-5c6d-7e8f-9a0b-1c2d3e4f5a6b",
+      );
+
+      // A restored accessory keeps the identity it was first bridged with, even
+      // though this descriptor's seed would derive a different UUID.
+      expect(created?.accessory.UUID).toBe("1e2f3a4b-5c6d-7e8f-9a0b-1c2d3e4f5a6b");
+      expect(created?.accessory.UUID).not.toBe("uuid-shelly:office_plug");
+    });
   });
 });
 

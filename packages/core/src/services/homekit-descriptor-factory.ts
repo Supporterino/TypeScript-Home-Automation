@@ -122,14 +122,20 @@ function applyOnOffState(service: Service, property: string, state: Record<strin
  * Create a HAP Accessory for the given descriptor, or `null` when no supported
  * capability is detected. `onSet` is invoked with a property write when HomeKit changes
  * a writable characteristic.
+ *
+ * `explicitUuid` — the UUID persisted in the accessory catalog — overrides the seed
+ * derivation so a catalogued accessory keeps the identity it was first bridged with,
+ * even if `uuidSeedFor()` changes later. A first-seen device omits it and gets the
+ * frozen seed.
  */
 export function createAccessoryFromDescriptor(
   descriptor: DeviceDescriptor,
   onSet: (properties: Record<string, unknown>) => void,
   onWarn?: (message: string, context: Record<string, unknown>) => void,
+  explicitUuid?: string,
 ): CreatedAccessory | null {
   const caps = detectCapabilities(descriptor.capabilities);
-  const accessoryUuid = uuid.generate(uuidSeedFor(descriptor));
+  const accessoryUuid = explicitUuid ?? uuid.generate(uuidSeedFor(descriptor));
   const { displayName } = descriptor;
 
   let category: number = HAP_CATEGORY_OTHER;

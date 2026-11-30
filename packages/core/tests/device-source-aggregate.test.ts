@@ -108,8 +108,8 @@ describe("AggregateDeviceSource", () => {
 
     expect(aggregate.list()).toHaveLength(1);
     expect(aggregate.sources()).toEqual([
-      { id: "zigbee", available: false, hasEnumerated: true },
-      { id: "shelly", available: true, hasEnumerated: true },
+      { id: "zigbee", available: false, started: true, hasEnumerated: true },
+      { id: "shelly", available: true, started: true, hasEnumerated: true },
     ]);
 
     await aggregate.stop();
@@ -121,8 +121,8 @@ describe("AggregateDeviceSource", () => {
     const aggregate = new AggregateDeviceSource([zigbee, shelly], makeVisibility(), logger);
 
     expect(aggregate.sources()).toEqual([
-      { id: "zigbee", available: true, hasEnumerated: false },
-      { id: "shelly", available: false, hasEnumerated: true },
+      { id: "zigbee", available: true, started: false, hasEnumerated: false },
+      { id: "shelly", available: false, started: false, hasEnumerated: true },
     ]);
   });
 
@@ -131,7 +131,33 @@ describe("AggregateDeviceSource", () => {
     delete fake.hasEnumerated;
     const aggregate = new AggregateDeviceSource([fake], makeVisibility(), logger);
 
-    expect(aggregate.sources()).toEqual([{ id: "zigbee", available: true, hasEnumerated: false }]);
+    expect(aggregate.sources()).toEqual([
+      { id: "zigbee", available: true, started: false, hasEnumerated: false },
+    ]);
+  });
+
+  it("reports started for a started source, not for a failed or never-started one", async () => {
+    const ok = makeFakeSource("ok");
+    const broken = makeFakeSource("broken", { throwOnStart: true });
+    const aggregate = new AggregateDeviceSource([ok, broken], makeVisibility(), logger);
+
+    // Before start() nothing has been attempted: a never-attempted source is not
+    // reported as started, which is what keeps it out of an enumeration wait.
+    expect(aggregate.sources().map((source) => source.started)).toEqual([false, false]);
+
+    await aggregate.start();
+
+    expect(aggregate.sources()).toEqual([
+      { id: "ok", available: true, started: true, hasEnumerated: true },
+      // A source that threw is still `available` — its backing service may exist —
+      // but it never started, so it will never enumerate.
+      { id: "broken", available: true, started: false, hasEnumerated: true },
+    ]);
+
+    await aggregate.stop();
+
+    // stop() clears the running set, so nothing reports started afterwards.
+    expect(aggregate.sources().every((source) => !source.started)).toBe(true);
   });
 
   it("forwards a source's device-set change and releases it on stop", async () => {

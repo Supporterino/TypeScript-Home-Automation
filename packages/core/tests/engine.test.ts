@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import pino from "pino";
 import { Automation, type Trigger } from "../src/automation.js";
 import { createEngine, type Engine } from "../src/engine.js";
+import type { ServicePlugin } from "../src/services/service-plugin.js";
 import type { ShellyService } from "../src/services/shelly-service.js";
 
 const logger = pino({ level: "silent" });
@@ -687,6 +688,269 @@ describe("createEngine", () => {
       expect(keys).not.toContain("nanoleaf-source");
       expect(keys).not.toContain("state-source");
       expect(keys).not.toContain("devices");
+    });
+  });
+
+  // ── Engine-ready lifecycle phase ────────────────────────────────────────
+
+  describe("engine-ready notification", () => {
+    it("notifies plugins after device sources start and automations register", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "ts-ha-engine-ready-"));
+      const automationBasePath = new URL("../src/automation.js", import.meta.url).pathname;
+      await writeFile(
+        join(dir, "ready-probe.ts"),
+        `import { Automation } from ${JSON.stringify(automationBasePath)};
+
+export default class extends Automation {
+  readonly name = "ready-probe";
+  readonly triggers = [];
+
+  async execute() {}
+}
+`,
+        "utf-8",
+      );
+
+      let observedDevices: string[] = [];
+      let observedAutomations: string[] = [];
+      let observedEnumeration = false;
+
+      engine = createEngine({
+        automationsDir: dir,
+        logger,
+        config: {
+          httpServer: { port: 0, token: "" },
+          state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+          deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+          deviceState: DEVICE_STATE_DISABLED,
+        },
+        stateToggles: [{ stateKey: "night_mode", name: "Night Mode" }],
+        services: {
+          probe: {
+            serviceKey: "probe",
+            onEngineReady: async () => {
+              observedDevices = engine.devices.list().map((d) => d.qualifiedId);
+              observedAutomations = engine.manager.listAutomations().map((a) => a.name);
+              observedEnumeration =
+                engine.devices.sources().find((source) => source.id === "state")?.hasEnumerated ??
+                false;
+            },
+          } satisfies ServicePlugin,
+        },
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() => Promise.resolve());
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+
+      await engine.start();
+
+      expect(observedDevices).toEqual(["state:night_mode"]);
+      expect(observedAutomations).toEqual(["ready-probe"]);
+      expect(observedEnumeration).toBe(true);
+
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it("keeps the engine started when an engine-ready hook rejects", async () => {
+      let secondNotified = false;
+      engine = createEngine({
+        automationsDir: fixturesDir,
+        logger,
+        config: {
+          httpServer: { port: 0, token: "" },
+          state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+          deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+          deviceState: DEVICE_STATE_DISABLED,
+        },
+        services: {
+          failing: {
+            serviceKey: "failing",
+            onEngineReady: () => Promise.reject(new Error("engine-ready boom")),
+          } satisfies ServicePlugin,
+          second: {
+            serviceKey: "second",
+            onEngineReady: async () => {
+              secondNotified = true;
+            },
+          } satisfies ServicePlugin,
+        },
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() => Promise.resolve());
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+
+      // start() must resolve even though one plugin's hook rejected.
+      await engine.start();
+      expect(secondNotified).toBe(true);
+
+      // The engine is still started: a second start() is a warning-only no-op.
+      await engine.start();
+      const connectMock = engine.mqtt.connect as ReturnType<typeof mock>;
+      expect(connectMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the engine started when an engine-ready hook times out", async () => {
+      let secondNotified = false;
+      engine = createEngine({
+        automationsDir: fixturesDir,
+        logger,
+        config: {
+          httpServer: { port: 0, token: "" },
+          state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+          deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+          deviceState: DEVICE_STATE_DISABLED,
+        },
+        services: {
+          hanging: {
+            serviceKey: "hanging",
+            onEngineReady: () => new Promise<void>(() => {}), // never settles
+          } satisfies ServicePlugin,
+          second: {
+            serviceKey: "second",
+            onEngineReady: async () => {
+              secondNotified = true;
+            },
+          } satisfies ServicePlugin,
+        },
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() => Promise.resolve());
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+      // Shorten the registry's per-plugin timeout so the never-settling hook does
+      // not hold the test for the 15s production default.
+      (
+        engine.services as unknown as { pluginLifecycleTimeoutMs: number }
+      ).pluginLifecycleTimeoutMs = 50;
+
+      await engine.start();
+      expect(secondNotified).toBe(true);
+
+      await engine.start();
+      const connectMock = engine.mqtt.connect as ReturnType<typeof mock>;
+      expect(connectMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  // ── Device-sources-started signal ───────────────────────────────────────
+
+  describe("device-sources-started signal", () => {
+    it("resolves after every device source starts and before automations register", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "ts-ha-sources-signal-"));
+      const automationBasePath = new URL("../src/automation.js", import.meta.url).pathname;
+      await writeFile(
+        join(dir, "signal-probe.ts"),
+        `import { Automation } from ${JSON.stringify(automationBasePath)};
+
+export default class extends Automation {
+  readonly name = "signal-probe";
+  readonly triggers = [];
+
+  async execute() {}
+}
+`,
+        "utf-8",
+      );
+
+      let sourcesStartedAtSignal = false;
+      let automationsAtSignal = -1;
+      const hookOrder: string[] = [];
+
+      engine = createEngine({
+        automationsDir: dir,
+        logger,
+        config: {
+          httpServer: { port: 0, token: "" },
+          state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+          deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+          deviceState: DEVICE_STATE_DISABLED,
+        },
+        stateToggles: [{ stateKey: "night_mode", name: "Night Mode" }],
+        services: {
+          probe: {
+            serviceKey: "probe",
+            onStart: async (context) => {
+              const signal = context.deviceSourcesStarted;
+              if (!signal) throw new Error("expected a device-sources signal on the context");
+              // Observe what the surface looks like at the instant the signal
+              // settles, rather than only after startup finished.
+              void signal.then(() => {
+                sourcesStartedAtSignal = engine.devices
+                  .sources()
+                  .filter((source) => source.available)
+                  .every((source) => source.started);
+                automationsAtSignal = engine.manager.listAutomations().length;
+                hookOrder.push("device-sources-started");
+              });
+            },
+            onEngineReady: async () => {
+              hookOrder.push("engine-ready");
+            },
+          } satisfies ServicePlugin,
+        },
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() => Promise.resolve());
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+
+      await engine.start();
+
+      expect(sourcesStartedAtSignal).toBe(true);
+      // Discovery has not registered the fixture yet when the signal settles.
+      expect(automationsAtSignal).toBe(0);
+      expect(engine.manager.listAutomations().map((automation) => automation.name)).toEqual([
+        "signal-probe",
+      ]);
+      expect(hookOrder).toEqual(["device-sources-started", "engine-ready"]);
+
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it("resolves when a device source fails to start", async () => {
+      let resolved = false;
+      let sourcesAtSignal: { id: string; started: boolean }[] = [];
+
+      // `getDevices()` throwing inside `ShellyDeviceSource.start()` is the one
+      // reachable way to make a source throw without injecting a source into the
+      // engine: the aggregate logs it and continues with the remaining sources.
+      const explodingShelly = {
+        getDevices: () => {
+          throw new Error("shelly inventory exploded");
+        },
+        onDeviceRegistered: () => {},
+      } as unknown as ShellyService;
+
+      engine = createEngine({
+        automationsDir: fixturesDir,
+        logger,
+        config: {
+          httpServer: { port: 0, token: "" },
+          state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+          deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+          deviceState: DEVICE_STATE_DISABLED,
+          devices: { shellyPollMs: 60_000, nanoleafPollMs: 60_000 },
+        },
+        services: {
+          shelly: explodingShelly,
+          probe: {
+            serviceKey: "probe",
+            onStart: async (context) => {
+              const signal = context.deviceSourcesStarted;
+              if (!signal) throw new Error("expected a device-sources signal on the context");
+              void signal.then(() => {
+                resolved = true;
+                sourcesAtSignal = engine.devices
+                  .sources()
+                  .map((source) => ({ id: source.id, started: source.started }));
+              });
+            },
+          } satisfies ServicePlugin,
+        },
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() => Promise.resolve());
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+
+      await engine.start();
+
+      expect(resolved).toBe(true);
+      // The failed source is reported as not started, and the healthy ones started.
+      expect(sourcesAtSignal.find((source) => source.id === "shelly")?.started).toBe(false);
+      expect(sourcesAtSignal.find((source) => source.id === "state")?.started).toBe(true);
     });
   });
 

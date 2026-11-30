@@ -1,5 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
-import pino from "pino";
+import pino, { type Logger } from "pino";
 import type { CoreContext, ServicePlugin } from "../src/services/service-plugin.js";
 import { ServiceRegistry } from "../src/services/service-registry.js";
 
@@ -161,6 +161,109 @@ describe("ServiceRegistry", () => {
       await registry.stopAll();
 
       expect(firstStopped).toBe(true);
+    });
+
+    it("calls onEngineReady exactly once per notification, never during startAll", async () => {
+      const registry = new ServiceRegistry();
+      registry.setLogger(logger);
+
+      const onEngineReady = mock(async (_context: CoreContext) => {});
+      registry.register("ready", { serviceKey: "ready", onEngineReady } satisfies ServicePlugin);
+
+      await registry.startAll(makeCoreContext());
+      expect(onEngineReady).toHaveBeenCalledTimes(0);
+
+      await registry.notifyEngineReady(makeCoreContext());
+      expect(onEngineReady).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips plugins that do not define onEngineReady", async () => {
+      const registry = new ServiceRegistry();
+      registry.setLogger(logger);
+
+      const onEngineReady = mock(async (_context: CoreContext) => {});
+      // A plugin with only a lifecycle hook other than onEngineReady, plus a
+      // plain service: neither may be called or throw.
+      registry.register("start-only", {
+        serviceKey: "start-only",
+        onStart: async () => {},
+      } satisfies ServicePlugin);
+      registry.register("plain", makeFake());
+      registry.register("ready", { serviceKey: "ready", onEngineReady } satisfies ServicePlugin);
+
+      await registry.notifyEngineReady(makeCoreContext());
+
+      expect(onEngineReady).toHaveBeenCalledTimes(1);
+    });
+
+    it("passes a child logger bound to the service key", async () => {
+      const registry = new ServiceRegistry();
+      registry.setLogger(logger);
+
+      let received: CoreContext | null = null;
+      const onEngineReady = mock(async (context: CoreContext) => {
+        received = context;
+      });
+      registry.register("probe", { serviceKey: "probe", onEngineReady } satisfies ServicePlugin);
+
+      await registry.notifyEngineReady(makeCoreContext());
+
+      expect(received).not.toBeNull();
+      const pluginContext = received as unknown as CoreContext;
+      expect(pluginContext.logger).not.toBe(logger);
+      expect(pluginContext.logger.bindings().service).toBe("probe");
+    });
+
+    it("logs a timeout for a hanging onEngineReady without failing", async () => {
+      const registry = new ServiceRegistry(50);
+      const errorLog = mock((..._args: unknown[]) => {});
+      registry.setLogger({
+        debug: mock(() => {}),
+        info: mock(() => {}),
+        error: errorLog,
+      } as unknown as Logger);
+
+      const hanging: ServicePlugin = {
+        serviceKey: "hanging",
+        onEngineReady: () => new Promise<void>(() => {}), // never resolves
+      };
+      let secondNotified = false;
+      const second: ServicePlugin = {
+        serviceKey: "second",
+        onEngineReady: async () => {
+          secondNotified = true;
+        },
+      };
+      registry.register("hanging", hanging);
+      registry.register("second", second);
+
+      await registry.notifyEngineReady(makeCoreContext());
+
+      expect(secondNotified).toBe(true);
+      expect(errorLog).toHaveBeenCalled();
+    });
+
+    it("isolates a rejecting onEngineReady so the remaining plugins are notified", async () => {
+      const registry = new ServiceRegistry();
+      registry.setLogger(logger);
+
+      const failing: ServicePlugin = {
+        serviceKey: "failing",
+        onEngineReady: () => Promise.reject(new Error("engine-ready boom")),
+      };
+      let secondNotified = false;
+      const second: ServicePlugin = {
+        serviceKey: "second",
+        onEngineReady: async () => {
+          secondNotified = true;
+        },
+      };
+      registry.register("failing", failing);
+      registry.register("second", second);
+
+      await registry.notifyEngineReady(makeCoreContext());
+
+      expect(secondNotified).toBe(true);
     });
   });
 });

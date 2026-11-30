@@ -74,12 +74,13 @@ interface HomekitServiceContext {
   http: HttpClient;
   logger: Logger;
   devices: AggregateDeviceSource;
+  deviceVisibility: DeviceVisibility;
 }
 
 type HomekitServiceFactory = (ctx: HomekitServiceContext) => HomekitService;
 ```
 
-Dedicated factory for the HomeKit bridge. It receives a single `HomekitServiceContext` object carrying the shared HTTP client, a scoped logger, and the engine's aggregate device accessor. All are resolved by the engine before the factory is called. **Breaking change (task 6.16b):** the context previously also carried `mqtt`, `deviceRegistry`, `shelly`, and `state` directly; `HomekitService` now reads every device family through `devices` instead, since it consumes the shared device-source layer rather than talking to Zigbee2MQTT, MQTT, or Shelly RPC itself.
+Dedicated factory for the HomeKit bridge. It receives a single `HomekitServiceContext` object carrying the shared HTTP client, a scoped logger, the engine's aggregate device accessor, and the persisted device-visibility store. All are resolved by the engine before the factory is called. **Breaking change (task 6.16b):** the context previously also carried `mqtt`, `deviceRegistry`, `shelly`, and `state` directly; `HomekitService` now reads every device family through `devices` instead, since it consumes the shared device-source layer rather than talking to Zigbee2MQTT, MQTT, or Shelly RPC itself.
 
 #### `ShellyServiceFactory`
 
@@ -414,11 +415,13 @@ type WebhookHandler = (context: {
 | `PUT` | `/api/state/:key` | Yes | Set a state value |
 | `DELETE` | `/api/state/:key` | Yes | Delete a state key |
 | `GET` | `/api/logs` | Yes | Query log buffer (`?automation=&level=&limit=`) |
-| `GET` | `/api/device-catalog` | Yes | List devices from every available source |
+| `GET` | `/api/device-catalog` | Yes | List devices from every source reporting `available` — `started` is not a filter |
 | `GET` | `/api/device-catalog/:qualifiedId` | Yes | Single device by qualified identifier |
 | `POST` | `/api/device-catalog/:qualifiedId/command` | Yes | Issue a validated command to a device |
 | `PUT` | `/api/device-catalog/:qualifiedId/room` | Yes | Assign a device to a room (`{ roomId }`) |
 | `DELETE` | `/api/device-catalog/:qualifiedId/room` | Yes | Clear a device's room assignment |
+| `PUT` | `/api/device-catalog/:qualifiedId/hidden` | Yes | Hide a device — sets its persisted hidden flag |
+| `DELETE` | `/api/device-catalog/:qualifiedId/hidden` | Yes | Unhide a device — clears its hidden flag |
 | `GET` | `/api/rooms` | Yes | List rooms with membership (including unavailable members) |
 | `GET` | `/api/rooms/unassigned` | Yes | Present devices belonging to no room |
 | `POST` | `/api/rooms` | Yes | Create a room (`{ name }`) |
@@ -436,6 +439,8 @@ type WebhookHandler = (context: {
 
 `GET /api/devices` and `GET /api/devices/:friendlyName` (Zigbee-only) are removed — they return `410`. Use `/api/device-catalog`, which spans every device source (Zigbee, Shelly, Nanoleaf, and state toggles), addressed by [qualified identifier](#qualified-device-identifier) (design.md R13).
 
+`GET /api/device-catalog` responds `{ devices, count, sources }`: `devices` is the total enumeration from every available source (including hidden devices), `count` is its length, and `sources` reports each registered source as `{ id, available, started, hasEnumerated }` — `available` for a backing service or configuration that is present, `started` for whether this boot successfully started the source, and `hasEnumerated` for whether it has completed an authoritative enumeration this boot. A source whose `start()` threw reports `available` without `started`, and never enumerates.
+
 `GET /api/events` is delta-only after connect, with one exception: when a client opens the stream the server first sends a per-connection initial device snapshot — one `device_appeared` event per device, each carrying its full descriptor, from the total device enumeration including hidden devices and matching the `GET /api/device-catalog` snapshot — before any subsequent device event. Later device events remain incremental deltas (design.md D6). The dashboard reconciles this snapshot into its device map by qualified identifier rather than replacing the map, and refetches a device on a delta for an identifier it does not hold (design.md D7).
 
 `PUT /api/state/:key` and `DELETE /api/state/:key` return `400` when `key` falls inside the reserved internal namespace (the `$internal:` prefix — rooms, automation enabled flags). `GET /api/state` never lists a reserved key, in either the returned map or its `count`. See [State Management](state.md#reserved-internal-namespace) (design.md D20).
@@ -443,6 +448,8 @@ type WebhookHandler = (context: {
 Room creation and rename return `409` for a name already in use. Unknown room or unknown device-room assignment target returns `404`. Rooms are user-defined groupings that span every device source; a device belongs to at most one room, and an absent member (unpaired, or its source disabled) is retained and reported unavailable rather than dropped (design.md D14).
 
 `POST /api/device-catalog/:qualifiedId/command` accepts a flat JSON object of properties (e.g. `{ "on": true }` or `{ "state": "ON" }`). A boolean property accepts **either** a real JSON boolean (`true`/`false`) **or** the capability's declared on/off value — `"ON"`/`"OFF"` for a Zigbee2MQTT lamp, `true`/`false` for a Shelly. Either accepted form is dispatched to the device in that capability's own declared encoding: the engine translates an accepted real boolean into the capability's declared `valueOn`/`valueOff` before dispatch, so a caller with no source-specific knowledge (HomeKit, an automation, the API, the CLI) actuates any device.
+
+`PUT /api/device-catalog/:qualifiedId/hidden` and `DELETE /api/device-catalog/:qualifiedId/hidden` set and clear a device's persisted hidden flag. Neither takes a request body; they respond `{ "qualifiedId": "...", "hidden": true }` and `{ "qualifiedId": "...", "hidden": false }` respectively, are idempotent in both directions, and accept any qualified identifier — including one no source currently yields, which is how an accessory whose source is permanently unavailable is removed from the HomeKit bridge ([HomeKit Bridge → Removing an accessory](services/homekit.md#removing-an-accessory)). The flag lives in the reserved internal namespace (`$internal:hidden:<qualifiedId>`), survives a restart when `STATE_PERSIST` is enabled, and is not writable through the state API. Both routes require the same `HTTP_TOKEN` bearer auth as every other `/api/*` route, and respond `503` when the engine has no device-visibility store.
 
 `POST /api/rooms/:id/command` accepts the same flat JSON object of properties as the single-device command endpoint (e.g. `{ "on": false }`). It resolves the room's members, dispatches to each member whose declared capabilities permit the requested property through the same validated `DeviceSource.command()` path as the single-device endpoint, and returns one result per member — `applied`, `skipped` (the member does not declare a writable capability for the property, or its descriptor is unavailable), or `failed` (dispatch rejected). The response is best-effort and never promises atomicity across members; a malformed body returns `400`, an unknown room `404`, and an engine with no room manager `503`.
 

@@ -4,7 +4,7 @@ import type { HttpClient } from "../http/http-client.js";
 import type { ExecutionRecorder } from "../observability/execution-recorder.js";
 import type { DeviceRegistry } from "../zigbee/device-registry.js";
 
-/** Minimal context provided to a `ServicePlugin.onStart()` hook. */
+/** Minimal context provided to a `ServicePlugin` lifecycle hook. */
 export interface CoreContext {
   /** The shared HTTP client for outbound requests. */
   http: HttpClient;
@@ -20,6 +20,12 @@ export interface CoreContext {
    * metrics service subscribes here to export per-automation counters.
    */
   executionRecorder: ExecutionRecorder;
+  /**
+   * Resolves once the engine has started every device source (or failed to start
+   * it). Absent when the service runs standalone, outside the engine. A plugin
+   * that must not act before the device surface exists MAY await this.
+   */
+  deviceSourcesStarted?: Promise<void>;
 }
 
 /**
@@ -36,6 +42,16 @@ export interface ServicePlugin {
 
   /** Called once after the state manager has loaded and before MQTT connects. */
   onStart?(context: CoreContext): Promise<void>;
+
+  /**
+   * Called once per successful engine start, after the device sources have
+   * started and automations have been registered.
+   *
+   * This is a prompt-return contract: a plugin that must wait for asynchronous
+   * work (for example a device source still enumerating) MUST schedule that work
+   * and return, so engine readiness is never gated on an external system.
+   */
+  onEngineReady?(context: CoreContext): Promise<void>;
 
   /** Called during engine shutdown after automations stop and before MQTT disconnects. */
   onStop?(): Promise<void>;

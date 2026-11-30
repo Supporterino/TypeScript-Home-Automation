@@ -628,11 +628,22 @@ export function createEngine(options: EngineOptions): Engine {
         await deviceStateStore.load();
 
         // Run onStart() lifecycle hooks for all registered ServicePlugins.
+        //
+        // The device-sources signal is created before the hooks so every plugin
+        // context carries the same promise, and resolved right after the sources
+        // start. It is deliberately never resolved when startup fails: a plugin
+        // woken during a rollback could act on a surface that is being torn down,
+        // and every consumer must bound its own wait anyway.
+        let resolveDeviceSourcesStarted: () => void = () => {};
+        const deviceSourcesStarted = new Promise<void>((resolve) => {
+          resolveDeviceSourcesStarted = resolve;
+        });
         const coreCtx: CoreContext = {
           http,
           logger,
           deviceRegistry,
           executionRecorder: manager.getExecutionRecorder(),
+          deviceSourcesStarted,
         };
         await serviceRegistry.startAll(coreCtx);
 
@@ -645,6 +656,11 @@ export function createEngine(options: EngineOptions): Engine {
         // ever observes a partially constructed device surface.
         await deviceSources.start();
 
+        // Every source has now started or failed to start, so a plugin awaiting
+        // the phase signal may act on the device surface. Resolved before
+        // automation discovery, so no consumer observes a half-built surface.
+        resolveDeviceSourcesStarted();
+
         // Sampled only once the sources are running, so the first sample
         // observes the same device surface automations will.
         energyAggregator.start();
@@ -656,6 +672,12 @@ export function createEngine(options: EngineOptions): Engine {
         deviceRegistry?.start();
         const recursive = options.recursive ?? config.automations.recursive;
         await manager.discoverAndRegister(options.automationsDir, recursive);
+
+        // Engine-ready phase: every device source has started and every automation
+        // is registered. The hook is prompt-return, so a plugin waiting on external
+        // enumeration schedules that wait and never delays engine readiness.
+        await serviceRegistry.notifyEngineReady(coreCtx);
+
         started = true;
         httpServer?.setEngineStarted(true);
         engineStartedRef.started = true;
