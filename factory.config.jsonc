@@ -1,0 +1,83 @@
+// Loomwright workspace config. Validated on every command; see README "Config reference".
+// Detection only proposes values: edit freely, and use `loomwright detect` to see drift.
+{
+  "$schema": "./.opencode/schemas/factory.config.schema.json",
+  "schemaVersion": 4,
+  "layout": "single",
+
+  // Repos are matched by path. "languages" selects the stacked standards per implementer.
+  "repos": [
+    {"name":"typescript-home-automation","path":".","role":"code","languages":["typescript","react","python"],"subPaths":[{"path":"docs","languages":["python"]},{"path":"packages/cli","languages":["typescript","react"]},{"path":"packages/web-ui","languages":["typescript","react"]}],"defaultBranch":"main"}
+  ],
+
+  // opencode model ids ("provider/model") per role. contractReviewer defaults to reviewer.
+  // "roles", "repos" and "agents" can override these; the flat entries stay the fallback.
+  "models": {
+    "orchestrator": "anthropic/claude-sonnet-5-5",
+    "architect": "anthropic/claude-opus-5-5",
+    "reviewer": "anthropic/claude-opus-5-5",
+    "implementer": "anthropic/claude-sonnet-5-5",
+    "tester": "anthropic/claude-sonnet-5-5",
+    "explorer": "anthropic/claude-haiku-5-5"
+  },
+
+  // Project bars injected into every session. Add docs/security.md, docs/go.md, etc.
+  "instructions": {"workspace":[],"repos":{}},
+  // Skills the agents should load first, from .opencode/skills or a custom source.
+  "skills": { "sources": [".opencode/skills"], "roles": {}, "repos": {} },
+  // MCP tool action patterns per role (e.g. "reviewer": ["mantine_*"]).
+  "mcp": { "roles": {} },
+  // Optional specialist agents and task routing by touched paths.
+  "agents": [],
+  "routing": [],
+
+  "gates": {
+    "maxRetries": 3,
+    // Gate type -> script/target name looked up in package.json, Makefile, justfile, Taskfile.
+    "scripts": { "format": "format:check", "lint": "lint", "types": "typecheck", "test": "test", "testAffected": "test:affected" },
+    // Repo name -> gate type -> literal command; wins over scripts and profile defaults.
+    "overrides": {},
+    // Detected stack gates: iOS compile and generated-artifact drift. Edit or remove freely.
+    "extra": []
+  },
+
+  // Proposed by detection: confirm providers and consumers.
+  "contracts": [
+
+  ],
+
+  "parallel": { "maxAgents": 4, "maxGateProcesses": 2, "withinRepo": "worktrees" },
+  // Per agent turn wall-clock limit in minutes; a timed-out turn is retried.
+  "runtime": { "turnTimeoutMinutes": 60 },
+  "tokens": { "mode": "report", "contextPackMaxTokens": 8000, "gateOutputMaxLines": 80 },
+  "addons": {
+    "ponytail": {
+      "enabled": true,
+      "ref": "v5.3.2@16352ac229eb08a9598dcae48fe9f2b342567d86",
+      "roles": ["implementer", "reviewer"],
+      "level": "full",
+      "shortcutComments": "report"
+    }
+  },
+  "logs": { "retentionDays": 14, "redact": true },
+  // Per-change records. "local" keeps them in .factory/; "git" commits them under
+  // factory-records/ so reports, approvals and usage survive a machine switch.
+  "artifacts": { "mode": "local", "reports": true, "approvals": true, "usage": true },
+  "graph": { "exclude": ["**/node_modules/**","**/vendor/**","**/target/**","**/dist/**","**/build/**","**/coverage/**","**/.next/**","**/__pycache__/**","**/.venv/**",".factory/**","factory-records/**","graphify-out/**"] },
+  // Agent shells and gates run in an OS sandbox where available ("auto"; macOS sandbox-exec).
+  "security": { "sandbox": "auto" },
+  // Web search provider for agents ("random" reuses an available provider) or false to disable it.
+  "websearch": { "provider": "random" },
+  // Task commits: "conventional" or "gitmoji"; scopes prefixes the repo name.
+  "commits": { "style": "conventional", "scopes": false },
+  // Agent-raised clarification during design, the reviewer loop and the no-spec quick task.
+  // reviewRounds > 1 re-reviews every touched repo after a fix round until a pass is clean.
+  "workflow": { "refine": true, "clarifyRounds": 2, "reviewRounds": 1, "quick": { "enabled": true, "branchPrefix": "task/" } },
+  // Detect release-please, goreleaser, changesets and forge CI (read-only).
+  "release": { "detect": true },
+
+  // Managed files the factory must never overwrite (workspace-relative paths).
+  "unmanaged": [
+    "openspec/config.yaml"
+  ]
+}

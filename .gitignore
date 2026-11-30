@@ -38,3 +38,8 @@ Thumbs.db
 images
 
 __pycache__
+
+# ai-factory:start (managed)
+.factory/
+graphify-out/
+# ai-factory:end
