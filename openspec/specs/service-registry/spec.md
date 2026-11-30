@@ -48,12 +48,13 @@ await this.services.use<ShellyService>("shelly", (s) => s.turnOff("tv_plug"));
 
 ### Requirement: ServicePlugin Lifecycle
 
-The registry MUST own the `ServicePlugin` lifecycle hooks. Every hook MUST run
-under a per-plugin timeout with a child logger named for the plugin; an error or
-timeout in one plugin MUST be logged and isolated so it cannot prevent the others
-from running. Plugins MUST be stopped in reverse registration order, and
-`notifyEngineReady()` MUST notify each plugin at most once per successful `start()`,
-documented as a prompt-return contract.
+The registry MUST own the `ServicePlugin` lifecycle hooks. Every async hook —
+`onStart`, `onEngineReady`, `onStop` — MUST run under a per-plugin timeout, logging
+under `{ service: serviceKey }`, and an error or timeout in one plugin MUST be
+logged and isolated so it cannot prevent the others from running. Plugins MUST be
+stopped in reverse registration order, and `notifyEngineReady()` MUST notify each
+plugin at most once per successful `start()`, documented as a prompt-return
+contract.
 
 #### `startAll(context: CoreContext): Promise<void>`
 

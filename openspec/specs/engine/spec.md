@@ -79,19 +79,18 @@ the substrate the Zigbee device source is built over.
 The system MUST execute startup in the fixed order stated in the scenarios below:
 plugin routes mount before the HTTP server listens, and the engine is marked
 started only after engine readiness has been notified. Device sources MUST start
-before automation discovery. A device source whose backing service is absent, or
-which throws while starting, MUST be logged and omitted rather than failing
-startup. Any startup failure MUST roll back best-effort and re-throw. The context
-MUST carry a `deviceSourcesStarted` signal, absent outside the engine.
+before automation discovery. A source that is absent or throws while starting MUST
+be omitted without failing startup. Any startup failure MUST roll back best-effort
+and re-throw. The context MUST carry a `deviceSourcesStarted` signal.
 
 #### Scenario: Startup steps run in order
 
 - **WHEN** the engine starts
 - **THEN** it warns about an empty `HTTP_TOKEN`, sets the HTTP server references,
   mounts plugin routes, listens, loads persisted state, loads the device registry,
-  calls `onStart()`, connects MQTT, starts the device registry, starts the device
-  sources, discovers automations, notifies plugins of engine readiness, and marks
-  the engine started — in that order
+  calls `onStart()`, connects MQTT, starts the device sources, starts the device
+  registry, discovers automations, notifies plugins of engine readiness, and marks
+  the engine started on the HTTP server (the readiness flag) — in that order
 
 #### Scenario: Routes mount before the server listens
 

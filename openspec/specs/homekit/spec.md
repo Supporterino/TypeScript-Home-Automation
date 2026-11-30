@@ -14,8 +14,7 @@ device accessor and the persisted device-visibility store, never a device-family
 service — and the factory form MUST receive `http`, `logger`, `devices`, and
 `deviceVisibility`. State toggles MUST remain engine-level configuration:
 supplying `stateToggles` MUST throw an error naming the engine-level location, and
-`pollIntervalMs` MUST be accepted with no effect. Options and defaults are listed
-below.
+`pollIntervalMs` MUST be accepted with no effect.
 
 #### Scenario: Options and their defaults
 
@@ -509,21 +508,22 @@ flushes the catalog, and clears accessories, and `registerRoutes()` mounts
 
 ### Requirement: Startup Behavior
 
-`onStart()` MUST only prepare the bridge, `onEngineReady()` MUST publish it, and
-`onStop()` MUST tear it down. Publication MUST NOT precede the engine's device
-sources or their enumeration — both waits bounded by `readyTimeoutMs` — and
-visible devices MUST be re-enumerated immediately before `bridge.publish()`. When
-engine readiness is never signalled, a bounded fallback timer MUST still publish,
-applying the same waits. A failed publication MUST tear down started sources, reset
-`published`, and clear the bridge.
+`onStart()` MUST only prepare the bridge and `onEngineReady()` MUST publish it.
+Publication MUST NOT precede the engine's device sources or their enumeration —
+both waits bounded by `readyTimeoutMs` — and visible devices MUST be re-enumerated
+immediately before `bridge.publish()`. When engine readiness is never signalled, a
+bounded fallback timer MUST still publish, applying the same waits. A failed
+publication MUST tear down started sources, reset `published`, and clear the
+bridge.
 
 #### Scenario: Preparation steps run in order
 
 - **WHEN** `onStart()` runs
 - **THEN** it lazy-loads `hap-nodejs`, configures the HAP storage path, loads the
-  accessory catalog, creates the `Bridge`, disables unused AID/IID purging,
-  constructs the device-catalog source, seeds it from the catalog and the visible
-  devices, and starts it — without calling `bridge.publish()`
+  accessory catalog, creates the `Bridge` with the configured name and a UUID
+  seeded from `username`, disables unused AID/IID purging, constructs the
+  device-catalog source, seeds it from the catalog and the visible devices, and
+  starts it — without calling `bridge.publish()`
 
 #### Scenario: Publication steps run in order
 
@@ -707,6 +707,13 @@ the device has been absent beyond `accessoryRetentionDays`.
 - **THEN** the write is atomic and debounced, and a graceful shutdown flushes any
   pending write before the catalog is dropped
 
+#### Scenario: A capability change rebuilds with the same UUID
+
+- **WHEN** a catalogued accessory's live capabilities differ from the persisted ones
+- **THEN** the accessory is rebuilt with the persisted UUID, so its AID is
+  unchanged, and if the live capabilities map to no supported service the existing
+  accessory stays bridged and a warning names it
+
 #### Scenario: AID survives an absence
 
 - **WHEN** an accessory is bridged, its device is absent long enough to be
@@ -759,7 +766,8 @@ the scenarios below.
 
 #### Scenario: Missing HAP storage is diagnosable
 
-- **WHEN** the service starts with an empty `persistPath` while a catalog exists
+- **WHEN** the service starts with no `AccessoryInfo` in `persistPath` while the
+  catalog is non-empty
 - **THEN** it warns that HAP storage appears to have been lost and names the
   absolute persist path
 
