@@ -76,41 +76,34 @@ the substrate the Zigbee device source is built over.
 
 ### Requirement: Startup Sequence (start())
 
-The system MUST execute startup in this order:
+The system MUST execute startup in the fixed order stated in the scenarios below:
+plugin routes mount before the HTTP server listens, and the engine is marked
+started only after engine readiness has been notified. Device sources MUST start
+before automation discovery. A device source whose backing service is absent, or
+which throws while starting, MUST be logged and omitted rather than failing
+startup. Any startup failure MUST roll back best-effort and re-throw. The context
+MUST carry a `deviceSourcesStarted` signal, absent outside the engine.
 
-1. Warn if `HTTP_TOKEN` is empty (unauthenticated API)
-2. Set manager/log-buffer/device-registry references on `HttpServer`
-3. Mount service plugin routes on the HTTP server — this is the single point at
-   which optional services, including the web UI, attach their routes
-4. Start HTTP server listening
-5. Load persisted state from disk
-6. Load persisted device registry from disk
-7. Call `onStart()` on all registered `ServicePlugin` instances
-8. Connect to MQTT broker
-9. Start device registry (subscribe to bridge topics)
-10. Construct and start the device sources, then the aggregate accessor over them
-11. Discover and register automations from `automationsDir`
-12. Mark engine as started on HTTP server
+#### Scenario: Startup steps run in order
 
-There is no web-UI-specific startup step. The engine MUST NOT gate on, import, or
-mount the web UI; when the web UI is present it is an ordinary registered service
-plugin mounted in step 3.
+- **WHEN** the engine starts
+- **THEN** it warns about an empty `HTTP_TOKEN`, sets the HTTP server references,
+  mounts plugin routes, listens, loads persisted state, loads the device registry,
+  calls `onStart()`, connects MQTT, starts the device registry, starts the device
+  sources, discovers automations, notifies plugins of engine readiness, and marks
+  the engine started — in that order
 
-Because routes mount in step 3 and `onStart()` runs in step 7, a service plugin
-that needs the engine logger MUST obtain it during `onStart()` and read it lazily
-inside its request handlers; the engine MUST NOT require a plugin to hold its
-logger at mount time. The HTTP server does not listen until after step 7, so no
-request can reach a mounted route before `onStart()` has run.
+#### Scenario: Routes mount before the server listens
 
-Device sources MUST be started after the device registry and the service registry
-they are built over, and before automation discovery, so that an automation's
-`onStart()` never observes a partially constructed device surface.
+- **WHEN** a service plugin mounts routes
+- **THEN** it does so before the HTTP server listens and before its `onStart()`
+  runs, so the plugin MUST obtain its logger in `onStart()` and read it lazily in
+  its handlers
 
-Constructing a source whose backing service or configuration is absent MUST NOT
-fail startup. The source is omitted and reported as unavailable through the
-aggregate accessor. A source that fails to start MUST be logged and omitted on
-the same terms, so that one misconfigured family does not prevent the engine from
-running.
+#### Scenario: Outside the engine no signal is supplied
+
+- **WHEN** a service runs standalone, outside `createEngine()`
+- **THEN** its context carries no `deviceSourcesStarted` signal
 
 The system MUST roll back (best-effort cleanup) on any startup failure and re-throw the error. Rollback MUST stop any device source that was started.
 
@@ -129,6 +122,31 @@ The system MUST roll back (best-effort cleanup) on any startup failure and re-th
 
 - **WHEN** an automation's `onStart()` runs during discovery
 - **THEN** the aggregate device accessor is already populated
+
+#### Scenario: Engine-ready follows sources and automations
+
+- **WHEN** the engine reaches the engine-ready step
+- **THEN** every device source has been started and every automation has been
+  registered before the notification is delivered
+
+#### Scenario: Engine readiness is not gated on enumeration
+
+- **WHEN** a plugin needs to wait for a source that has not yet enumerated
+- **THEN** the plugin schedules the wait and returns, and the engine reports
+  started without waiting for the source
+
+#### Scenario: A plugin can await the device-sources-started signal
+
+- **WHEN** a plugin awaits the `deviceSourcesStarted` signal from the context it
+  was given
+- **THEN** the signal resolves after every device source has been started or has
+  failed to start, and before automations are registered
+
+#### Scenario: A failing engine-ready hook does not fail startup
+
+- **WHEN** a plugin's `onEngineReady()` throws or times out
+- **THEN** the error is logged, other plugins are still notified, and the engine
+  remains started
 
 #### Scenario: Web UI mounts as an ordinary service plugin
 
