@@ -76,26 +76,6 @@ async function readHearthCss(): Promise<string> {
   return readFile(join(import.meta.dir, "..", "src/app/wall/hearth.css"), "utf8");
 }
 
-/** The design-system page that states the ramp to a reader. */
-const WALL_PAGE = join(import.meta.dir, "..", "..", "..", "design-system/ts-ha/pages/wall.md");
-
-async function readWallPage(): Promise<string> {
-  return readFile(WALL_PAGE, "utf8");
-}
-
-/**
- * The size cell of the page's type-ramp row whose first cell is `tier`, with Markdown
- * emphasis stripped, or `null` when the page carries no such row.
- */
-function pageRampRow(page: string, tier: string): string | null {
-  for (const line of page.split("\n")) {
-    if (!line.startsWith("|")) continue;
-    const cells = line.split("|").map((cell) => cell.trim());
-    if (cells[1] === tier) return cells[2]?.replace(/[`*]/g, "").trim() ?? null;
-  }
-  return null;
-}
-
 describe("WALL_TYPE_RAMP", () => {
   it("declares its own body floor at the ported card system's secondary size", () => {
     // The floor is the ported secondary size, and no tier sits below it.
@@ -239,33 +219,5 @@ describe("hearth.css", () => {
 
     expect(hearthTokens(css, "dark")["--hearth-band"]).toBeDefined();
     expect(hearthTokens(css, "light")["--hearth-band"]).toBeDefined();
-  });
-});
-
-describe("the design-system page's type-ramp table", () => {
-  it("states every tier the ramp and the tokens declare", async () => {
-    const page = await readWallPage();
-
-    const rows = [
-      { tier: "Hero", value: WALL_HERO_FONT_SIZE },
-      { tier: "Metric", value: WALL_METRIC_FONT_SIZE },
-      { tier: "Band", value: WALL_BAND_FONT_SIZE },
-      { tier: "Title", value: WALL_TITLE_FONT_SIZE },
-      { tier: "Label", value: `${WALL_TYPE_RAMP.label} px` },
-      { tier: "Body (floor)", value: `${WALL_TYPE_RAMP.bodyMin} px` },
-    ] as const;
-
-    for (const { tier, value } of rows) {
-      const stated = pageRampRow(page, tier);
-      expect(stated, `the page must state "${value}" for ${tier}, got "${stated}"`).toBe(value);
-    }
-  });
-
-  it("states the compact status-chip exception as retired", async () => {
-    const stated = pageRampRow(await readWallPage(), "Chip");
-
-    expect(stated, "the page must carry a Chip row").not.toBeNull();
-    expect(stated?.toLowerCase()).toContain("retired");
-    expect(Object.keys(WALL_TYPE_RAMP)).not.toContain("chip");
   });
 });

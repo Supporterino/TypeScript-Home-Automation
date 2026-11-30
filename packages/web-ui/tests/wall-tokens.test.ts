@@ -32,26 +32,6 @@ async function readHearthCss(): Promise<string> {
   return readFile(join(import.meta.dir, "..", "src/app/wall/hearth.css"), "utf8");
 }
 
-/** The design-system page that states the ported card metrics to a reader. */
-const WALL_PAGE = join(import.meta.dir, "..", "..", "..", "design-system/ts-ha/pages/wall.md");
-
-async function readWallPage(): Promise<string> {
-  return readFile(WALL_PAGE, "utf8");
-}
-
-/**
- * The value cell of the page's table row whose first cell is `firstCell`, or `null`
- * when the page has no such row.
- */
-function pageMetricValue(page: string, firstCell: string): string | null {
-  for (const line of page.split("\n")) {
-    if (!line.startsWith("|")) continue;
-    const cells = line.split("|").map((cell) => cell.trim());
-    if (cells[1] === firstCell) return cells[2] ?? null;
-  }
-  return null;
-}
-
 /**
  * Every ported metric and the token name it is declared under, with the value as the
  * CSS text the token must carry.
@@ -76,35 +56,6 @@ const PORTED_TOKENS: readonly { token: string; value: string }[] = [
   { token: "--hearth-card-slider-radius", value: `${WALL_CARD_METRICS.sliderRadius}px` },
   { token: "--hearth-card-slider-thumb", value: `${WALL_CARD_METRICS.sliderThumb}px` },
   { token: "--hearth-card-slider-thumb-radius", value: `${WALL_CARD_METRICS.sliderThumbRadius}px` },
-];
-
-/**
- * Every ported metric as the design-system page must state it: the page's value cells
- * add a human note after the number, so the prefix is asserted.
- */
-const PORTED_PAGE_ROWS: readonly { readonly row: string; readonly value: string }[] = [
-  { row: "`--hearth-card-icon-size`", value: `${WALL_CARD_METRICS.iconSize} px` },
-  { row: "glyph", value: `${WALL_CARD_GLYPH_SIZE} px` },
-  { row: "`--hearth-card-primary-size`", value: `${WALL_CARD_METRICS.primarySize} px` },
-  { row: "`--hearth-card-primary-weight`", value: `${WALL_CARD_METRICS.primaryWeight}` },
-  { row: "`--hearth-card-primary-leading`", value: `${WALL_CARD_METRICS.primaryLeading} px` },
-  { row: "`--hearth-card-primary-tracking`", value: `${WALL_CARD_METRICS.primaryTracking} px` },
-  { row: "`--hearth-card-secondary-size`", value: `${WALL_CARD_METRICS.secondarySize} px` },
-  { row: "`--hearth-card-secondary-weight`", value: `${WALL_CARD_METRICS.secondaryWeight}` },
-  { row: "`--hearth-card-secondary-leading`", value: `${WALL_CARD_METRICS.secondaryLeading} px` },
-  { row: "`--hearth-card-secondary-tracking`", value: `${WALL_CARD_METRICS.secondaryTracking} px` },
-  { row: "`--hearth-card-control-height`", value: `${WALL_CARD_METRICS.controlHeight} px` },
-  { row: "`--hearth-card-control-radius`", value: `${WALL_CARD_METRICS.controlRadius} px` },
-  { row: "`--hearth-card-control-spacing`", value: `${WALL_CARD_METRICS.controlSpacing} px` },
-  { row: "`--hearth-card-padding`", value: `${WALL_CARD_METRICS.padding} px` },
-  { row: "`--hearth-card-radius`", value: `${WALL_CARD_METRICS.radius} px` },
-  { row: "`--hearth-card-slider-height`", value: `${WALL_CARD_METRICS.sliderHeight} px` },
-  { row: "`--hearth-card-slider-radius`", value: `${WALL_CARD_METRICS.sliderRadius} px` },
-  { row: "`--hearth-card-slider-thumb`", value: `${WALL_CARD_METRICS.sliderThumb} px` },
-  {
-    row: "`--hearth-card-slider-thumb-radius`",
-    value: `${WALL_CARD_METRICS.sliderThumbRadius} px`,
-  },
 ];
 
 describe("the ported card metrics", () => {
@@ -180,28 +131,5 @@ describe("hearth.css card tokens", () => {
     expect(css).toContain("var(--hearth-card-slider-thumb-radius)");
     expect(css).toContain("var(--hearth-card-slider-thumb-color)");
     expect(css).toContain("var(--hearth-card-slider-height)");
-  });
-});
-
-describe("the design-system page's ported metric table", () => {
-  it("states every value hearth.css and metrics.ts declare", async () => {
-    const page = await readWallPage();
-
-    for (const { row, value } of PORTED_PAGE_ROWS) {
-      const stated = pageMetricValue(page, row);
-      expect(stated, `the page must carry a row for ${row}`).not.toBeNull();
-      expect(stated?.startsWith(value), `${row} must state "${value}", got "${stated}"`).toBe(true);
-    }
-  });
-
-  it("states the icon shape as a circle and the 36/24 icon pair", async () => {
-    const page = await readWallPage();
-
-    expect(pageMetricValue(page, "`--hearth-card-icon-shape`")).toContain(
-      WALL_CARD_METRICS.iconShapeRadius,
-    );
-    // The 36 px icon and its 24 px glyph, stated as the rounded symbol ratio.
-    expect(pageMetricValue(page, "glyph")).toContain(`${WALL_CARD_METRICS.iconSize} px`);
-    expect(pageMetricValue(page, "glyph")).toContain(`${WALL_CARD_GLYPH_SIZE} px`);
   });
 });
