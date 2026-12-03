@@ -1102,6 +1102,43 @@ describe("DeviceRegistry", () => {
       await registry.save();
     });
 
+    it("Persistence is disabled — reads and writes no file and keeps in-memory state", async () => {
+      const { mkdtemp, rm, stat } = await import("node:fs/promises");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const dir = await mkdtemp(join(tmpdir(), "ts-ha-registry-persist-off-"));
+      const tmpFile = join(dir, "device-registry.json");
+      const freshMqtt = createMockMqtt();
+      try {
+        const disabled = new DeviceRegistry(
+          freshMqtt.mqtt,
+          { ...config, deviceRegistry: { enabled: true, persist: false, filePath: tmpFile } },
+          logger,
+          {},
+          { persist: false, filePath: tmpFile },
+        );
+        disabled.start();
+        freshMqtt.emit("zigbee2mqtt/bridge/devices", [makeDevice("bulb")] as unknown as Record<
+          string,
+          unknown
+        >);
+        freshMqtt.emit("zigbee2mqtt/bulb", { state: "ON" });
+
+        await disabled.load();
+        await disabled.save();
+
+        // The in-memory registry is untouched by the no-op persistence calls.
+        expect(disabled.hasDevice("bulb")).toBe(true);
+        expect(disabled.getDeviceState("bulb")).toEqual({ state: "ON" });
+        // Neither the primary nor its backup/temp siblings were read or written.
+        for (const path of [tmpFile, `${tmpFile}.bak`, `${tmpFile}.tmp`]) {
+          await expect(stat(path)).rejects.toThrow();
+        }
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
     it("load() handles ENOENT gracefully — starts fresh", async () => {
       const tmpFile = `/tmp/ts-ha-test-missing-${Date.now()}.json`;
       const registry = makePersistedRegistry({ persist: true, filePath: tmpFile });
@@ -1900,6 +1937,43 @@ describe("DeviceRegistry", () => {
       expect(persisted?.file).toBe(tmpFile);
 
       await rm(dir, { recursive: true, force: true });
+    });
+
+    it("An interrupted write leaves the previous snapshot intact and the next load parses it", async () => {
+      const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const dir = await mkdtemp(join(tmpdir(), "ts-ha-registry-interrupted-write-"));
+      const tmpFile = join(dir, "device-registry.json");
+      const previous = JSON.stringify({
+        devices: { bulb: makeDevice("bulb") },
+        states: { bulb: { state: "ON" } },
+        groups: [makeGroup(1, "lamp")],
+      });
+
+      try {
+        await writeFile(tmpFile, previous, "utf-8");
+        // The temporary file was written, but the process died before the atomic rename.
+        await writeFile(`${tmpFile}.tmp`, '{ "devices": { "torn"', "utf-8");
+
+        const registry = new DeviceRegistry(
+          createMockMqtt().mqtt,
+          { ...config, deviceRegistry: { enabled: true, persist: true, filePath: tmpFile } },
+          logger,
+          {},
+          { persist: true, filePath: tmpFile },
+        );
+
+        await expect(registry.load()).resolves.toBeUndefined();
+
+        // The primary still holds the previous complete snapshot and parses.
+        expect(JSON.parse(await readFile(tmpFile, "utf-8"))).toEqual(JSON.parse(previous));
+        expect(registry.hasDevice("bulb")).toBe(true);
+        expect(registry.getDeviceState("bulb")).toEqual({ state: "ON" });
+        expect(registry.getGroup(1)?.friendly_name).toBe("lamp");
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     });
 
     it("ignores a leftover .tmp file and loads the primary snapshot", async () => {
