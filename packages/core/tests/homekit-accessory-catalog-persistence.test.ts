@@ -124,6 +124,23 @@ describe("HomekitAccessoryCatalog persistence delegation", () => {
     expect(raw.entries).toHaveLength(1);
   });
 
+  it("coalesces a synchronous burst on the next tick when debounceMs is 0", async () => {
+    const save = spyOn(JsonFileStore.prototype, "save").mockImplementation(async () => {});
+    const catalog = new HomekitAccessoryCatalog(logger, filePath, { debounceMs: 0 });
+
+    catalog.record(makeDescriptor(), UUID_PLUG);
+    catalog.record(
+      { ...makeDescriptor(), id: "lamp", qualifiedId: "shelly:lamp", displayName: "lamp" },
+      "00000000-0000-4000-8000-00000000a002",
+    );
+
+    // Still deferred: the burst must not write once per record.
+    expect(save).not.toHaveBeenCalled();
+
+    await sleep(50);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it("always persists, with no persistence opt-out", async () => {
     const capturing = makeCapturingLogger();
     const catalog = new HomekitAccessoryCatalog(capturing.logger, filePath, { debounceMs: 0 });

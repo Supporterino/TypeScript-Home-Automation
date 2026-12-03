@@ -135,7 +135,9 @@ export class HomekitAccessoryCatalog {
       logger: this.logger,
       filePath: this.filePath,
       label: "HomeKit accessory catalog",
-      flushIntervalMs: this.debounceMs,
+      // `0` here means "write on the next tick", still coalescing a synchronous burst;
+      // the helper reads `0` as "write per mutation", so use the shortest window instead.
+      flushIntervalMs: Math.max(this.debounceMs, 1),
       serialize: () => ({
         contents: JSON.stringify({ version: CATALOG_VERSION, entries: this.entries() }, null, 2),
         count: this.byQualifiedId.size,
