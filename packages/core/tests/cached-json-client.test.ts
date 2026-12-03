@@ -76,6 +76,16 @@ describe("CachedJsonClient", () => {
     jest.useRealTimers();
   });
 
+  it("lets a provider reuse the client through the same call shape", async () => {
+    const { http, get } = createHttp([httpResponse(200, { current: { temperature: 12.5 } })]);
+    const client = new CachedJsonClient(http, logger, "Provider");
+
+    const data = await client.get<{ current: { temperature: number } }>(KEY, URL);
+
+    expect(data).toEqual({ current: { temperature: 12.5 } });
+    expect(get).toHaveBeenCalledWith(URL);
+  });
+
   describe("TTL cache", () => {
     it("serves a fresh entry without a request", async () => {
       const { http, get } = createHttp([httpResponse(200, { value: 1 })]);
