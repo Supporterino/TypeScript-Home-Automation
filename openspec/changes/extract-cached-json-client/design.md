@@ -190,14 +190,16 @@ error is thrown rather than cached, with no provider URL, path, or API key) and 
 `docs/architecture.md` `http/` row plus the `HttpClient` note naming
 `CachedJsonClient`.
 
-Test file ownership: neither weather suite appears in any approved task's `touches`
-(2.5 lists `packages/core/src/services/**` and `cached-json-client.test.ts`). Task 2.5
-owns both suites; its `touches` line gains
+Test file ownership: neither weather suite is named in any approved task's `touches`
+(2.5 lists `packages/core/src/services/**` and `cached-json-client.test.ts`), so a retry
+or a `test:affected` rerun would not route these edits to the task that owns them. Task
+2.5 owns both suites: its `touches` line must gain
 `packages/core/tests/weather-services.test.ts` and
-`packages/core/tests/weather-services-docs.test.ts` and changes in no other way, and no
-other task may edit either suite. A reword must leave `tasks.md` exactly as approved
-(same ids, metadata, and task count), so this pass cannot make that metadata edit; the
-two paths are recorded here and in Open Questions for the factory or a reviewer to apply.
+`packages/core/tests/weather-services-docs.test.ts`, with no other metadata change, and
+no other task may edit either suite. A reword may not change `tasks.md` metadata (same
+ids, metadata, and task count), so this pass records the requirement here, in Risks, and
+in Open Questions for the factory or a reviewer to apply by amending `tasks.md` and
+re-recording approval.
 
 ## Contract Changes
 
@@ -233,10 +235,12 @@ inventory, and the dependency graph are untouched; the only edge is the existing
   such bodies is a separate change.
 - **Weather-suite additions and `touches`** → The new cases land in
   `packages/core/tests/weather-services.test.ts` and
-  `packages/core/tests/weather-services-docs.test.ts`, and the approved `tasks.md` names
-  neither in any task's `touches`. D7 records the resolution: task 2.5 owns both files
-  and its `touches` must be widened with those two paths before implementation. This
-  reword cannot make that edit without changing the approved task metadata.
+  `packages/core/tests/weather-services-docs.test.ts`, but the approved `tasks.md` names
+  neither path in any task's `touches`. D7 records the resolution: task 2.5 owns both
+  files, and its `touches` must be widened with those two paths before implementation so
+  a retry or a `test:affected` rerun routes the edits correctly. A reword cannot make
+  that edit without changing the approved task metadata, so the factory or a reviewer
+  must amend `tasks.md` and re-record approval.
 - **Fake timers in tests** → Restore real timers in `afterEach` so later suites in the
   same process are unaffected.
 - **No retry/timeout change** → `HttpClient` defaults still apply; the client adds no
@@ -250,10 +254,11 @@ instance; a restart starts empty as before. Rollback is a code revert.
 ## Open Questions
 
 No open behavioural questions: the request fixes the scope, key schemes, TTL, error
-text, and acceptance criteria. One process item remains: task 2.5's `touches` line in
-the approved `tasks.md` gains `packages/core/tests/weather-services.test.ts` and
-`packages/core/tests/weather-services-docs.test.ts`, with no other metadata change (D7),
-and task 1.1's text should carry the narrowed `logFields` type from D1/D5. Both are
-edits to the approved task list, which a reword must leave unchanged, so they need the
-factory or a reviewer to apply them outside a reword pass (for example by amending
-`tasks.md` and re-recording approval).
+text, and acceptance criteria. Two process items remain, both edits to the approved task
+list: task 2.5's `touches` must gain
+`packages/core/tests/weather-services.test.ts` and
+`packages/core/tests/weather-services-docs.test.ts` with no other metadata change (D7),
+and task 1.1's parameter text should carry the narrowed `logFields` type from D1/D5. A
+reword must leave `tasks.md` ids, metadata, and task count unchanged, so these need the
+factory or a reviewer to amend `tasks.md` and re-record approval outside the reword
+pass.
