@@ -1028,6 +1028,17 @@ describe("DeviceRegistry", () => {
       expect(source).not.toContain("flush(");
     });
 
+    it("declares no store-local persistence lifecycle", async () => {
+      const source = await readFile(
+        join(import.meta.dir, "../src/zigbee/device-registry.ts"),
+        "utf-8",
+      );
+
+      for (const member of ["flushTimer", "saveChain", "scheduleFlush", "performSave"]) {
+        expect(source).not.toContain(member);
+      }
+    });
+
     /** Build a registry with specific persistence options and a mock mqtt. */
     function makePersistedRegistry(
       persistenceOptions: DeviceRegistryPersistenceOptions,
