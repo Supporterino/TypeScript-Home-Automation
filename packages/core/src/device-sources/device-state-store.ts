@@ -1,8 +1,6 @@
-import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
 import type { DeviceObservation } from "@ts-ha/shared";
 import type { Logger } from "pino";
-import { readJsonWithBackup, writeJsonAtomically } from "../state/json-persistence.js";
+import { type JsonFileSnapshot, JsonFileStore } from "../state/json-persistence.js";
 
 /**
  * A device's last-known state together with the observation that produced it, so a
@@ -46,27 +44,30 @@ export interface DeviceStateStoreOptions {
  */
 export class DeviceStateStore {
   private readonly records: Map<string, DeviceStateRecord> = new Map();
-  private readonly persist: boolean;
   private readonly filePath: string;
-  private readonly flushIntervalMs: number;
-
-  /** Pending coalesced-save timer, or `null` when no save is scheduled. */
-  private flushTimer: ReturnType<typeof setTimeout> | null = null;
-
-  /**
-   * Chains every `save()` call (scheduled or explicit) so overlapping calls
-   * never race on the same file — a scheduled flush and an explicit call from
-   * graceful shutdown can otherwise land inside `writeJsonAtomically()` concurrently.
-   */
-  private saveChain: Promise<void> = Promise.resolve();
+  private readonly persistence: JsonFileStore;
 
   constructor(
     private readonly logger: Logger,
     options: DeviceStateStoreOptions = {},
   ) {
-    this.persist = options.persist ?? true;
     this.filePath = options.filePath ?? "./device-state.json";
-    this.flushIntervalMs = options.flushIntervalMs ?? 1000;
+    this.persistence = new JsonFileStore({
+      logger,
+      filePath: this.filePath,
+      label: "device state",
+      persist: options.persist ?? true,
+      flushIntervalMs: options.flushIntervalMs ?? 1000,
+      serialize: () => this.serialize(),
+      restore: (parsed) => this.restore(parsed),
+      onPersisted: (count) => {
+        this.logger.info({ devices: count, file: this.filePath }, "Device state persisted to disk");
+      },
+      onPersistFailed: (err) => {
+        this.logger.error({ err, file: this.filePath }, "Failed to persist device state");
+      },
+      flushTarget: () => this.save(),
+    });
   }
 
   /** Number of device records currently held. */
@@ -94,7 +95,7 @@ export class DeviceStateStore {
     // Shallow-copy the caller's state so a later in-place mutation of the
     // descriptor's state cannot silently alter the persisted value.
     this.records.set(qualifiedId, { state: { ...state }, observation });
-    this.scheduleFlush();
+    this.persistence.scheduleSave();
   }
 
   /**
@@ -104,7 +105,7 @@ export class DeviceStateStore {
   prune(qualifiedId: string): boolean {
     const existed = this.records.delete(qualifiedId);
     if (existed) {
-      this.scheduleFlush();
+      this.persistence.scheduleSave();
     }
     return existed;
   }
@@ -126,10 +127,7 @@ export class DeviceStateStore {
    * starts. A restored record keeps its original `observation` verbatim.
    */
   async load(): Promise<void> {
-    if (!this.persist) return;
-    await readJsonWithBackup(this.filePath, this.logger, "device state", (parsed) =>
-      this.restore(parsed),
-    );
+    await this.persistence.load();
   }
 
   /** Load parsed records into the store, restoring each observation verbatim. */
@@ -148,69 +146,33 @@ export class DeviceStateStore {
   }
 
   /**
-   * Save current device state to disk; concurrent calls are serialized so they never open
-   * the same temp file at once.
+   * Save current device state to disk; concurrent calls are serialized by the shared
+   * persistence helper so they never open the same temp file at once.
    */
   async save(): Promise<void> {
-    if (!this.persist) return;
-    const next = this.saveChain.then(() => this.performSave());
-    // however performSave() resolves, keep the chain alive for the next caller
-    this.saveChain = next;
-    return next;
+    await this.persistence.save();
   }
 
-  private async performSave(): Promise<void> {
-    try {
-      // Serialize each record individually so one bad value cannot abort the
-      // entire save — unserializable records are skipped and logged.
-      const data: Record<string, DeviceStateRecord> = {};
-      for (const [qualifiedId, record] of this.records) {
-        try {
-          JSON.stringify(record);
-          data[qualifiedId] = record;
-        } catch (err) {
-          this.logger.warn(
-            { err, qualifiedId },
-            "Skipping unserializable device state while persisting",
-          );
-        }
+  /** Build the exact JSON contents and the count reported to the success callback. */
+  private serialize(): JsonFileSnapshot {
+    // Serialize each record individually so one bad value cannot abort the
+    // entire save — unserializable records are skipped and logged.
+    const data: Record<string, DeviceStateRecord> = {};
+    for (const [qualifiedId, record] of this.records) {
+      try {
+        JSON.stringify(record);
+        data[qualifiedId] = record;
+      } catch (err) {
+        this.logger.warn(
+          { err, qualifiedId },
+          "Skipping unserializable device state while persisting",
+        );
       }
-
-      // Every surviving record serialized individually, so this cannot throw.
-      const contents = JSON.stringify(data, null, 2);
-
-      await mkdir(dirname(this.filePath), { recursive: true });
-      await writeJsonAtomically(this.filePath, contents, this.logger, "device state");
-
-      this.logger.info(
-        { devices: Object.keys(data).length, file: this.filePath },
-        "Device state persisted to disk",
-      );
-    } catch (err) {
-      this.logger.error({ err, file: this.filePath }, "Failed to persist device state");
-    }
-  }
-
-  /**
-   * Schedule a coalesced save after a mutation: the first write in an idle period starts
-   * the timer and later writes ride along. `flushIntervalMs: 0` saves on every mutation.
-   */
-  private scheduleFlush(): void {
-    if (!this.persist) return;
-
-    if (this.flushIntervalMs <= 0) {
-      void this.save();
-      return;
     }
 
-    if (this.flushTimer) return;
-    this.flushTimer = setTimeout(() => {
-      this.flushTimer = null;
-      void this.save();
-    }, this.flushIntervalMs);
-    // Never let a pending flush keep the process alive on its own — the
-    // engine's graceful shutdown path calls flush() explicitly.
-    this.flushTimer.unref?.();
+    // Every surviving record serialized individually, so this cannot throw.
+    const contents = JSON.stringify(data, null, 2);
+    return { contents, count: Object.keys(data).length };
   }
 
   /**
@@ -219,11 +181,7 @@ export class DeviceStateStore {
    * debounce window are not lost.
    */
   async flush(): Promise<void> {
-    if (this.flushTimer) {
-      clearTimeout(this.flushTimer);
-      this.flushTimer = null;
-    }
-    await this.save();
+    await this.persistence.flush();
   }
 }
 
