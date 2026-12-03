@@ -544,6 +544,29 @@ describe("OpenWeatherMapService", () => {
       expect((http.get as ReturnType<typeof mock>).mock.calls).toHaveLength(2);
     });
 
+    it("does not cache a non-OK response", async () => {
+      let call = 0;
+      const get = mock(() => {
+        call++;
+        return Promise.resolve(
+          call === 1
+            ? { status: 500, ok: false, headers: new Headers(), data: {} }
+            : { status: 200, ok: true, headers: new Headers(), data: OWM_RESPONSE },
+        );
+      });
+      const http = { get } as unknown as HttpClient;
+      const service = new OpenWeatherMapService(
+        { apiKey: "k", location: { latitude: 49.4, longitude: 8.7 } },
+        http,
+        logger,
+      );
+
+      await expect(service.getCurrent()).rejects.toThrow("OpenWeatherMap API error: HTTP 500");
+      await service.getCurrent();
+
+      expect(get).toHaveBeenCalledTimes(2);
+    });
+
     it("names the provider for an authorization failure", async () => {
       const http = {
         get: mock(() =>
