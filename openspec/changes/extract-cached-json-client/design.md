@@ -12,9 +12,10 @@ own logs, but the new wrapper must log no URL at all.
 
 The refactor is behaviour-preserving for both providers: constructors
 `(config, http, logger)`, the `WeatherService` methods, defaults, and the
-`OpenMeteoConfig` / `OpenWeatherMapConfig` types stay byte-compatible. The existing
-`packages/core/tests/weather-services.test.ts` suite (mapping, URL shape, location
-override isolation, `HTTP 500` / `HTTP 401` errors) must pass without edits.
+`OpenMeteoConfig` / `OpenWeatherMapConfig` types stay byte-compatible. Each existing
+case in `packages/core/tests/weather-services.test.ts` (mapping, URL shape, location
+override isolation, `HTTP 500` / `HTTP 401` errors) stays unchanged and must keep
+passing; the change adds new provider-level scenario cases to that same suite (D7).
 
 ## Goals / Non-Goals
 
@@ -23,7 +24,8 @@ override isolation, `HTTP 500` / `HTTP 401` errors) must pass without edits.
 - One internal cache/`ok`/logging implementation for JSON HTTP responses.
 - Identical 5-minute TTL, per-location isolation, and error text.
 - No request URL or API key in any log record.
-- A client-level test suite for hits, expiry, key isolation, non-`ok`, and logging.
+- A client-level test suite for hits, expiry, key isolation, non-`ok`, and logging, plus
+  the provider-level scenario cases in the weather suite.
 
 **Non-Goals**
 
@@ -64,8 +66,8 @@ inserts the new entry. This is plain FIFO, not a TTL- or hit-aware policy: the e
 entry may still be fresh, so a later call for that key refetches before the TTL elapses
 and adds an upstream request. Both weather services rely on the defaults — three
 constructor arguments — and their key space (configured/override locations × Open-Meteo
-horizons) stays far below 100, so no eviction occurs in practice and the provider tests
-are unaffected.
+horizons) stays far below 100, so no eviction occurs in practice and the existing
+provider assertions are unaffected.
 
 Rejected: a separate generic cache abstraction plus a fetcher (the cache only exists to
 wrap this HTTP call); a module-level map (hidden shared state); an unbounded map (a
@@ -146,7 +148,17 @@ New `packages/core/tests/cached-json-client.test.ts` follows core test conventio
 5. **Logging** — a mock logger receives no URL and no `appid` value on hit, miss, or
    failure.
 
-The existing weather suite is the provider regression proof and stays unmodified.
+The existing `packages/core/tests/weather-services.test.ts` cases stay unchanged and
+remain the provider regression proof. That suite is extended rather than frozen: new
+cases cover the provider-level scenarios in the modified `weather-services` capability —
+repeated calls for the same key reuse the response with a single `http.get`, a location
+override bypasses another location's entry, `getCurrent()` followed by `getForecast(5)`
+requests `forecast_days=5` instead of reusing the one-day entry, an entry older than five
+minutes refetches, a non-`ok` response throws without being cached, and neither service
+declares `cache`, `cacheTtlMs`, `fetchedAt`, `fetchData`, or `fetchOneCall` while each
+references `CachedJsonClient` (a source check, as the delegation scenario requires). A
+provider-level logging case asserts that no record from `OpenWeatherMapService` carries
+the request URL, the `appid` value, or the `onecall` path.
 
 ## Contract Changes
 
@@ -173,6 +185,12 @@ inventory, and the dependency graph are untouched; the only edge is the existing
   locations × horizons), so eviction is not expected today; a future provider with a
   larger key space should size `maxEntries` deliberately or choose a TTL- or
   hit-aware policy.
+- **Weather-suite additions and `touches`** → The new provider-level cases land in
+  `packages/core/tests/weather-services.test.ts`, but the approved `tasks.md` names that
+  file in no task's `touches` (2.5 covers `packages/core/src/services/**` and
+  `cached-json-client.test.ts` only). The task list is frozen for this reword, so the
+  globs must be widened for whichever task adds those cases before implementation, or
+  the edits fall outside its allowed files.
 - **Fake timers in tests** → Restore real timers in `afterEach` so later suites in the
   same process are unaffected.
 - **No retry/timeout change** → `HttpClient` defaults still apply; the client adds no
@@ -185,5 +203,7 @@ instance; a restart starts empty as before. Rollback is a code revert.
 
 ## Open Questions
 
-None. The request fixes the scope, key schemes, TTL, error text, and acceptance
-criteria.
+None on behaviour: the request fixes the scope, key schemes, TTL, error text, and
+acceptance criteria. One process question remains — should the approved `tasks.md`
+`touches` be widened to include `packages/core/tests/weather-services.test.ts`, and on
+which task? This reword keeps the task list exactly as approved and does not change it.

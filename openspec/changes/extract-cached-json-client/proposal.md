@@ -50,7 +50,8 @@ leaves each provider responsible only for its URL construction and response mapp
   `packages/core/src/services/open-meteo-service.ts`;
   `packages/core/src/services/openweathermap-service.ts`.
 - Tests: new `packages/core/tests/cached-json-client.test.ts`; the existing
-  `packages/core/tests/weather-services.test.ts` cases stay unchanged and pass.
+  `packages/core/tests/weather-services.test.ts` cases stay unchanged and keep passing,
+  and new provider-level scenario cases are added to that same suite.
 - Docs: `docs/services/weather.md`, `docs/architecture.md`.
 - Release: patch Changeset for `@ts-ha/core`.
 - APIs/contracts/data: no public API or `@ts-ha/shared` contract change, no
