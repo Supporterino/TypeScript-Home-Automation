@@ -220,6 +220,17 @@ describe("CachedJsonClient", () => {
     });
   });
 
+  it("keeps CachedJsonClient absent from the public surface", async () => {
+    const core = await import("../src/index.js");
+    expect("CachedJsonClient" in core).toBe(false);
+
+    const inventory = await readFile(
+      join(import.meta.dir, "../../../scripts/contract-inventory.json"),
+      "utf-8",
+    );
+    expect(inventory.includes("CachedJsonClient")).toBe(false);
+  });
+
   it("scopes the cached JSON client changeset to @ts-ha/core", async () => {
     const changesetPath = join(import.meta.dir, "../../../.changeset/brisk-herons-cache-client.md");
     // `changeset version` deletes the file after folding its summary into the changelog.
