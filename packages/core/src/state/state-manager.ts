@@ -1,8 +1,6 @@
-import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
 import { INTERNAL_STATE_PREFIX } from "@ts-ha/shared";
 import type { Logger } from "pino";
-import { readJsonWithBackup, writeJsonAtomically } from "./json-persistence.js";
+import { type JsonFileSnapshot, JsonFileStore } from "./json-persistence.js";
 
 /** Callback for state change listeners. */
 export type StateChangeHandler<T = unknown> = (
@@ -56,14 +54,7 @@ export class StateManager {
   private readonly persist: boolean;
   private readonly filePath: string;
   private readonly flushIntervalMs: number;
-
-  /** Pending coalesced-save timer, or `null` when no save is scheduled. */
-  private flushTimer: ReturnType<typeof setTimeout> | null = null;
-
-  /**
-   * Chains every `save()` call so overlapping calls never race on the same file.
-   */
-  private saveChain: Promise<void> = Promise.resolve();
+  private readonly persistence: JsonFileStore;
 
   constructor(
     private readonly logger: Logger,
@@ -72,6 +63,23 @@ export class StateManager {
     this.persist = options.persist ?? true;
     this.filePath = options.filePath ?? "./state.json";
     this.flushIntervalMs = options.flushIntervalMs ?? 1000;
+
+    this.persistence = new JsonFileStore({
+      logger,
+      filePath: this.filePath,
+      label: "state",
+      persist: this.persist,
+      flushIntervalMs: this.flushIntervalMs,
+      serialize: () => this.serialize(),
+      restore: (parsed, file) => this.restore(parsed, file),
+      onPersisted: (count) => {
+        this.logger.info({ keys: count, file: this.filePath }, "State persisted to disk");
+      },
+      onPersistFailed: (err) => {
+        this.logger.error({ err, file: this.filePath }, "Failed to persist state");
+      },
+      flushTarget: () => this.save(),
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -126,7 +134,7 @@ export class StateManager {
       this.notifyListeners(key, value, oldValue);
     }
 
-    this.scheduleFlush();
+    this.persistence.scheduleSave();
   }
 
   /**
@@ -166,7 +174,7 @@ export class StateManager {
     this.store.delete(key);
     this.logger.debug({ key, oldValue }, "State deleted");
     this.notifyListeners(key, undefined, oldValue);
-    this.scheduleFlush();
+    this.persistence.scheduleSave();
     return true;
   }
 
@@ -260,10 +268,7 @@ export class StateManager {
    * Called by the engine on startup.
    */
   async load(): Promise<void> {
-    if (!this.persist) return;
-    await readJsonWithBackup(this.filePath, this.logger, "state", (parsed, file) =>
-      this.restore(parsed, file),
-    );
+    await this.persistence.load();
   }
 
   /** Load parsed key-value pairs into the store and log success. */
@@ -274,68 +279,30 @@ export class StateManager {
     this.logger.info({ keys: Object.keys(parsed).length, file }, "State restored from disk");
   }
 
+  /** Serialize the in-memory store into the exact contents to write plus a key count. */
+  private serialize(): JsonFileSnapshot {
+    // Serialize each entry individually so one bad value cannot abort the
+    // entire save — unserializable keys are skipped and logged.
+    const data: Record<string, unknown> = {};
+    for (const [key, value] of this.store) {
+      try {
+        JSON.stringify(value);
+        data[key] = value;
+      } catch (err) {
+        this.logger.warn({ err, key }, "Skipping unserializable state value while persisting");
+      }
+    }
+
+    // Every surviving value serialized individually, so this cannot throw.
+    return { contents: JSON.stringify(data, null, 2), count: Object.keys(data).length };
+  }
+
   /**
    * Save current state to disk. Concurrent calls are serialized onto one chain so
    * they never open the same temp file at once; a failed save is logged.
    */
   async save(): Promise<void> {
-    if (!this.persist) return;
-    const next = this.saveChain.then(() => this.performSave());
-    // however performSave() resolves, keep the chain alive for the next caller
-    this.saveChain = next;
-    return next;
-  }
-
-  private async performSave(): Promise<void> {
-    try {
-      // Serialize each entry individually so one bad value cannot abort the
-      // entire save — unserializable keys are skipped and logged.
-      const data: Record<string, unknown> = {};
-      for (const [key, value] of this.store) {
-        try {
-          JSON.stringify(value);
-          data[key] = value;
-        } catch (err) {
-          this.logger.warn({ err, key }, "Skipping unserializable state value while persisting");
-        }
-      }
-
-      // Every surviving value serialized individually, so this cannot throw.
-      const contents = JSON.stringify(data, null, 2);
-
-      await mkdir(dirname(this.filePath), { recursive: true });
-      await writeJsonAtomically(this.filePath, contents, this.logger, "state");
-
-      this.logger.info(
-        { keys: Object.keys(data).length, file: this.filePath },
-        "State persisted to disk",
-      );
-    } catch (err) {
-      this.logger.error({ err, file: this.filePath }, "Failed to persist state");
-    }
-  }
-
-  /**
-   * Schedule a coalesced save after a mutation: the first write in an idle period
-   * starts the timer and later writes ride along, so a sustained stream still flushes
-   * at a bounded interval. `flushIntervalMs: 0` saves on every mutation.
-   */
-  private scheduleFlush(): void {
-    if (!this.persist) return;
-
-    if (this.flushIntervalMs <= 0) {
-      void this.save();
-      return;
-    }
-
-    if (this.flushTimer) return;
-    this.flushTimer = setTimeout(() => {
-      this.flushTimer = null;
-      void this.save();
-    }, this.flushIntervalMs);
-    // Never let a pending flush keep the process alive on its own — the
-    // engine's graceful shutdown path calls flush() explicitly.
-    this.flushTimer.unref?.();
+    await this.persistence.save();
   }
 
   /**
@@ -343,11 +310,7 @@ export class StateManager {
    * graceful shutdown so mutations inside the current window are not lost.
    */
   async flush(): Promise<void> {
-    if (this.flushTimer) {
-      clearTimeout(this.flushTimer);
-      this.flushTimer = null;
-    }
-    await this.save();
+    await this.persistence.flush();
   }
 
   // -------------------------------------------------------------------------
