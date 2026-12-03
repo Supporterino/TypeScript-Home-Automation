@@ -1,10 +1,11 @@
-import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { beforeEach, describe, expect, it, mock, spyOn } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { ZigbeeDevice, ZigbeeGroup } from "@ts-ha/shared/types";
 import pino from "pino";
 import type { Config } from "../src/config.js";
 import type { MqttMessageHandler, MqttService } from "../src/mqtt/mqtt-service.js";
+import { JsonFileStore } from "../src/state/json-persistence.js";
 import {
   type DeviceNiceNames,
   DeviceRegistry,
@@ -2059,6 +2060,112 @@ describe("DeviceRegistry", () => {
       expect(registry.hasReceivedGroupList).toBe(true);
 
       await rm(dir, { recursive: true, force: true });
+    });
+
+    it("delegates load and save to the JsonFileStore helper with no legacy primitives", async () => {
+      const loadSpy = spyOn(JsonFileStore.prototype, "load").mockImplementation(async () => {});
+      const saveSpy = spyOn(JsonFileStore.prototype, "save").mockImplementation(async () => {});
+
+      try {
+        const registry = makePersistedRegistry({ persist: true });
+        await registry.load();
+        await registry.save();
+
+        expect(loadSpy).toHaveBeenCalledTimes(1);
+        expect(saveSpy).toHaveBeenCalledTimes(1);
+      } finally {
+        loadSpy.mockRestore();
+        saveSpy.mockRestore();
+      }
+
+      const source = await readFile(
+        new URL("../src/zigbee/device-registry.ts", import.meta.url),
+        "utf-8",
+      );
+      expect(source).toContain("new JsonFileStore(");
+      for (const legacy of ["readJsonWithBackup(", "writeJsonAtomically(", "mkdir(", "dirname("]) {
+        expect(source).not.toContain(legacy);
+      }
+    });
+
+    it("serializes concurrent saves and leaves complete primary and backup snapshots", async () => {
+      const { mkdtemp, rm, stat } = await import("node:fs/promises");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const dir = await mkdtemp(join(tmpdir(), "ts-ha-registry-concurrent-"));
+      const tmpFile = join(dir, "device-registry.json");
+
+      // spyOn preserves the original implementation unless overridden — keep it so real
+      // writes happen, and use the spy only to count delegations.
+      const saveSpy = spyOn(JsonFileStore.prototype, "save");
+
+      // performSave is TS-private but present on the prototype at runtime; wrap it with an
+      // in-flight counter to prove writes never overlap.
+      // shortcut: if performSave is renamed the wrapper throws (undefined call); the
+      // observable assertions still validate the contract independently.
+      type PerformSaveHost = { performSave(): Promise<void> };
+      const proto = JsonFileStore.prototype as unknown as PerformSaveHost;
+      const originalPerformSave = proto.performSave;
+      let inFlight = 0;
+      let maxInFlight = 0;
+      proto.performSave = async function (this: JsonFileStore): Promise<void> {
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        try {
+          await originalPerformSave.call(this);
+        } finally {
+          inFlight -= 1;
+        }
+      };
+
+      try {
+        const freshMqtt = createMockMqtt();
+        const registry = new DeviceRegistry(
+          freshMqtt.mqtt,
+          { ...config, deviceRegistry: { enabled: true, persist: true, filePath: tmpFile } },
+          logger,
+          {},
+          { persist: true, filePath: tmpFile },
+        );
+        registry.start();
+        freshMqtt.emit("zigbee2mqtt/bridge/devices", [makeDevice("bulb")] as unknown as Record<
+          string,
+          unknown
+        >);
+        freshMqtt.emit("zigbee2mqtt/bulb", { state: "ON" });
+        freshMqtt.emit("zigbee2mqtt/bridge/groups", [makeGroup(1, "lamp")] as unknown as Record<
+          string,
+          unknown
+        >);
+
+        const results = await Promise.all([registry.save(), registry.save()]);
+
+        expect(results).toEqual([undefined, undefined]);
+        expect(saveSpy).toHaveBeenCalledTimes(2);
+        expect(maxInFlight).toBe(1);
+        expect(inFlight).toBe(0);
+
+        const primary = JSON.parse(await readFile(tmpFile, "utf-8")) as {
+          devices: Record<string, unknown>;
+          states: Record<string, unknown>;
+          groups: unknown[];
+        };
+        const backup = JSON.parse(await readFile(`${tmpFile}.bak`, "utf-8")) as {
+          devices: Record<string, unknown>;
+          states: Record<string, unknown>;
+          groups: unknown[];
+        };
+        for (const snapshot of [primary, backup]) {
+          expect(snapshot.devices).toHaveProperty("bulb");
+          expect(snapshot.states).toHaveProperty("bulb");
+          expect(snapshot.groups).toHaveLength(1);
+        }
+        await expect(stat(`${tmpFile}.tmp`)).rejects.toThrow();
+      } finally {
+        proto.performSave = originalPerformSave;
+        saveSpy.mockRestore();
+        await rm(dir, { recursive: true, force: true });
+      }
     });
   });
 });
