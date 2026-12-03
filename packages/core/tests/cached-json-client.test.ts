@@ -100,8 +100,11 @@ describe("CachedJsonClient", () => {
       // One millisecond past the TTL keeps the boundary unambiguous.
       jest.setSystemTime(1_000_000 + TTL_MS + 1);
       const refreshed = await client.get<{ value: number }>(KEY, URL);
+      // Still inside the new entry's TTL: a stored refetch must not request again.
+      const cached = await client.get<{ value: number }>(KEY, URL);
 
       expect(refreshed).toEqual({ value: 2 });
+      expect(cached).toEqual({ value: 2 });
       expect(get).toHaveBeenCalledTimes(2);
     });
 
