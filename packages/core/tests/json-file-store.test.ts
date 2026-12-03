@@ -362,4 +362,15 @@ describe("JsonFileStore", () => {
     );
     expect(inventory.includes("JsonFileStore")).toBe(false);
   });
+
+  it("scopes the JSON persistence consolidation changeset to @ts-ha/core", async () => {
+    const changesetPath = join(import.meta.dir, "../../../.changeset/calm-pandas-consolidate.md");
+    // `changeset version` deletes the file after folding its summary into the changelog.
+    if (!(await fileExists(changesetPath))) {
+      return;
+    }
+    const contents = await readFile(changesetPath, "utf-8");
+    const frontMatter = /^---\n([\s\S]*?)\n---\n/.exec(contents);
+    expect(frontMatter?.[1]?.trim()).toBe('"@ts-ha/core": patch');
+  });
 });
