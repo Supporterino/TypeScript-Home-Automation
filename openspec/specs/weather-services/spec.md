@@ -8,6 +8,9 @@ Retrieve current weather conditions and forecasts from external weather APIs. Tw
 
 ### Requirement: Weather Service Interface
 
+Both implementations MUST provide the `WeatherService` interface and return fully
+populated typed values:
+
 ```ts
 interface WeatherService {
   getCurrent(location: WeatherLocation): Promise<CurrentWeather>;
@@ -45,9 +48,57 @@ interface WindData {
 }
 ```
 
+#### Scenario: Current conditions are returned in the shared shape
+
+- **WHEN** a consumer calls `getCurrent(location)`
+- **THEN** the resolved `CurrentWeather` carries temperature, feels-like, humidity,
+  pressure, condition, wind, and timestamp
+
+#### Scenario: A forecast is returned in the shared shape
+
+- **WHEN** a consumer calls `getForecast(location, days)`
+- **THEN** the result is a list of `DailyForecast` entries carrying the date, minimum
+  and maximum temperature, condition, precipitation probability, and wind
+
 ### Requirement: Caching
 
-Both implementations MUST cache responses in-memory with a 5-minute TTL per unique location (latitude/longitude). Cache keys are derived from coordinates rounded to a reasonable precision.
+Both implementations MUST cache responses in-memory through the shared internal
+`CachedJsonClient` with a 5-minute TTL. Cache entries MUST be isolated by location and,
+for Open-Meteo, by forecast horizon. A non-`ok` response MUST NOT be cached. An `ok`
+response is stored before the provider validates its body, so that guarantee covers only
+non-`ok` responses and thrown failures.
+
+#### Scenario: Repeated calls for the same key reuse the response
+
+- **WHEN** a service is called twice for the same location and the same forecast
+  horizon within five minutes
+- **THEN** the second call returns the cached response and no second HTTP request is
+  made
+
+#### Scenario: A location override bypasses another location's cache
+
+- **WHEN** `getCurrent()` is called for the configured location and then with a
+  different `location` override
+- **THEN** the second call issues its own request and neither location is served the
+  other's cached response
+
+#### Scenario: Open-Meteo does not serve a shorter forecast
+
+- **WHEN** `getCurrent()` (one forecast day) is followed by `getForecast(5)` for the
+  same location within five minutes
+- **THEN** the forecast call requests `forecast_days=5` instead of reusing the one-day
+  entry
+
+#### Scenario: A stale entry triggers a refetch
+
+- **WHEN** more than five minutes have elapsed since a response was cached
+- **THEN** the next call for the same location and horizon issues a new HTTP request
+
+#### Scenario: A non-OK response throws and is not cached
+
+- **WHEN** the provider returns a non-`ok` response
+- **THEN** the call throws an error naming the provider and carrying the HTTP status,
+  and the failure is not stored as a cache entry
 
 ### Requirement: Open-Meteo Implementation
 
@@ -62,6 +113,22 @@ interface OpenMeteoConfig {
   baseUrl?: string;  // default: "https://api.open-meteo.com"
 }
 ```
+
+#### Scenario: Open-Meteo needs no API key
+
+- **WHEN** `OpenMeteoService` is constructed with only a location
+- **THEN** it queries the free Open-Meteo API without credentials
+
+#### Scenario: The Open-Meteo base URL is configurable
+
+- **WHEN** `baseUrl` is supplied in `OpenMeteoConfig`
+- **THEN** requests go to that URL instead of the default
+
+#### Scenario: WMO codes become shared conditions
+
+- **WHEN** Open-Meteo returns a WMO weather code
+- **THEN** it is mapped to the corresponding `WeatherCondition` value, or the
+  catch-all when the code is unrecognised
 
 ### Requirement: OpenWeatherMap Implementation
 
@@ -78,13 +145,41 @@ interface OpenWeatherMapConfig {
 }
 ```
 
+#### Scenario: OpenWeatherMap uses the configured API key
+
+- **WHEN** `OpenWeatherMapService` is constructed
+- **THEN** it sends the configured `apiKey` with every One Call 3.0 request
+
+#### Scenario: The OpenWeatherMap base URL is configurable
+
+- **WHEN** `baseUrl` is supplied in `OpenWeatherMapConfig`
+- **THEN** requests go to that URL instead of the default
+
+#### Scenario: OpenWeatherMap condition names become shared conditions
+
+- **WHEN** OpenWeatherMap returns a condition name
+- **THEN** it is mapped to the corresponding `WeatherCondition` value, or the
+  catch-all when the name is unrecognised
+
 ### Requirement: Weather Condition Mapping
 
 Both implementations MUST map their API-specific condition codes to a unified `WeatherCondition` union type. The type covers: clear, partly-cloudy, cloudy, overcast, fog, rain (light/moderate/heavy), snow (light/moderate/heavy), thunderstorm, and others.
 
+#### Scenario: API-specific codes map to the shared union
+
+- **WHEN** either implementation maps a provider condition code
+- **THEN** it returns one of the shared `WeatherCondition` values rather than a
+  provider-specific string
+
 ### Requirement: Engine Integration
 
 The engine registers a weather service under the `"weather"` key in the `ServiceRegistry`. Automations access it via `this.services.get<WeatherService>("weather")`.
+
+#### Scenario: The weather service is registered and retrievable
+
+- **WHEN** a weather service is supplied to the engine
+- **THEN** it is registered in the `ServiceRegistry` under the `"weather"` key and
+  automations retrieve it with `this.services.get<WeatherService>("weather")`
 
 ### Requirement: Error Handling
 
