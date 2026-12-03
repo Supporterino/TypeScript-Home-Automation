@@ -119,6 +119,9 @@ describe("DeviceStateStore", () => {
 
       expect(restored.get(ZIGBEE_ID)?.state).toEqual({ state: "ON" });
       expect(restored.get(ZIGBEE_ID)?.observation).toEqual(fresher);
+
+      // Flush so the pending debounced save is cancelled before the cleanup removes the file.
+      await restored.flush();
     });
 
     it("persists a prune so the device is not restored", async () => {
