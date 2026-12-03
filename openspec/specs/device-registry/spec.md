@@ -15,6 +15,18 @@ The registry MUST follow a strict lifecycle:
 3. **`stop()`** — Unsubscribe all topics, clear internal state. Called during shutdown.
 4. **`save()`** — Persist device list and state. Called before shutdown.
 
+#### Scenario: The registry is restored before it subscribes
+
+- **WHEN** the engine starts with persistence enabled
+- **THEN** `load()` runs before `start()`, and `start()` subscribes to the bridge
+  topics only after the persisted snapshot is applied
+
+#### Scenario: Shutdown persists before it stops
+
+- **WHEN** the engine shuts down with persistence enabled
+- **THEN** `save()` runs before `stop()`, and `stop()` unsubscribes every tracked
+  device topic and clears the in-memory device and state lists
+
 ### Requirement: Bridge Topics
 
 The system MUST subscribe to three Zigbee2MQTT bridge topics:
@@ -75,15 +87,36 @@ State merging mirrors Zigbee2MQTT behavior — partial updates (e.g., only `brig
 
 ### Requirement: Device List Management
 
+The registry MUST expose its tracked devices to consumers:
+
 **`getDevices(): ZigbeeDevice[]`** — All tracked non-coordinator devices
 
 **`getDevice(friendlyName): ZigbeeDevice | undefined`** — Single device by friendly name
 
 **`hasDevice(friendlyName): boolean`** — Whether a device is tracked
 
+#### Scenario: Tracked devices are listed
+
+- **WHEN** a consumer calls `getDevices()`
+- **THEN** every tracked non-coordinator device is returned
+
+#### Scenario: A single device is looked up by name
+
+- **WHEN** a consumer calls `getDevice(name)` or `hasDevice(name)`
+- **THEN** the matching device is returned, or `undefined`/`false` when no tracked
+  device has that `friendly_name`
+
 ### Requirement: State Query
 
+The registry MUST expose the last-known merged state for a device:
+
 **`getDeviceState(friendlyName): Record<string, unknown> | undefined`** — Last-known merged state
+
+#### Scenario: Last-known state is readable
+
+- **WHEN** a consumer calls `getDeviceState(friendlyName)`
+- **THEN** the last merged state is returned, or `undefined` when no state has been
+  received for that device
 
 ### Requirement: Event Listeners
 
@@ -126,15 +159,28 @@ interface DeviceNiceNames {
 2. `transform(friendlyName)` result
 3. Raw `friendly_name` as-is
 
+#### Scenario: An explicit mapping wins
+
+- **WHEN** `devices` contains an entry for the friendly name
+- **THEN** `getNiceName()` returns that entry
+
+#### Scenario: The transform is the fallback
+
+- **WHEN** no explicit entry exists and `transform` is configured
+- **THEN** `getNiceName()` returns the transform's result
+
+#### Scenario: The raw name is the last resort
+
+- **WHEN** neither an explicit entry nor a transform applies
+- **THEN** `getNiceName()` returns the raw `friendly_name`
+
 ### Requirement: Persistence
 
-When `persist` is enabled:
-- `save()` writes the device list, the group list, and state JSON to `filePath`
-- `load()` restores all three on startup
-- Incoming MQTT data always overwrites restored values — persisted data is a cold-start seed, never a source of truth
-- `ENOENT` on load is silently handled (no persisted file yet)
-- A snapshot written before groups were persisted MUST load without error, with no
-  groups restored
+When `persist` is enabled, `load()` MUST restore the device list, groups, and state from
+`filePath`, and `save()` MUST persist them back. Both MUST delegate to the shared
+`JsonFileStore` while the registry keeps the `{ devices, states, groups }` snapshot shape
+and its per-entry guards. `save()` MUST stay explicit and un-debounced. Persisted data is
+a cold-start seed, so live MQTT data always wins.
 
 #### Scenario: Groups are written and restored with devices
 
@@ -152,18 +198,42 @@ When `persist` is enabled:
 - **WHEN** the bridge publishes device and group lists after a restore
 - **THEN** the published lists replace the restored ones
 
+#### Scenario: Missing snapshot starts empty
+
+- **WHEN** no persisted registry file exists
+- **THEN** `load()` resolves without error and the registry starts empty
+
+#### Scenario: Persistence defaults are unchanged
+
+- **WHEN** the registry is constructed without persistence options
+- **THEN** `persist` stays true, so `save()` writes to `./device-registry.json` with the
+  `"device registry"` label
+
+#### Scenario: Persistence is disabled
+
+- **WHEN** `persist` is false and `load()` or `save()` is called
+- **THEN** no file is read or written and the registry keeps its in-memory state
+
+#### Scenario: Registry persistence delegates to the shared store
+
+- **WHEN** the registry module is inspected
+- **THEN** it constructs a `JsonFileStore` for loading and saving and contains no direct
+  call to `readJsonWithBackup`, `writeJsonAtomically`, `mkdir`, or `dirname`
+
+#### Scenario: Persistence log messages are unchanged
+
+- **WHEN** a save succeeds or fails and when entries are skipped or restored
+- **THEN** the registry emits `Device registry persisted to disk` at info with
+  `devices`, `states`, `groups`, and `file`, `Failed to persist device registry` at
+  error with `err` and `file`, and the existing skip and restore messages
+
 ### Requirement: Durable Snapshot Writes
 
-The registry MUST write its snapshot durably: serialize to a temporary file,
-flush it to disk, preserve the previous good snapshot as `filePath` + `.bak`,
-and atomically rename the temporary file over `filePath`. An interrupted or
-failed write MUST leave the primary file parseable as either the previous
-snapshot or the new one, never a mixture of both.
-
-Serialization MUST be fault-tolerant per entry: a device or state entry that
-cannot be serialized MUST be skipped and logged, and MUST NOT prevent the rest
-of the snapshot from being written. A failed save MUST be logged and MUST NOT
-prevent the remaining shutdown steps from running.
+The registry MUST write its snapshot through the shared `JsonFileStore`: serialize to a
+temporary file, flush it, preserve the previous snapshot as `filePath` + `.bak`, and
+atomically rename over `filePath`. A failed or interrupted write MUST leave the primary
+as a complete previous or new snapshot. Concurrent `save()` calls MUST be serialized; a
+failed save MUST be logged without stopping shutdown.
 
 #### Scenario: An interrupted write leaves the previous snapshot intact
 
@@ -180,7 +250,7 @@ prevent the remaining shutdown steps from running.
 
 #### Scenario: An unserializable entry is skipped
 
-- **WHEN** one device or state entry cannot be serialized
+- **WHEN** one device, state, or group entry cannot be serialized
 - **THEN** that entry is logged and omitted
 - **AND** the snapshot is still written with every other entry
 
@@ -189,6 +259,13 @@ prevent the remaining shutdown steps from running.
 - **WHEN** the snapshot cannot be written
 - **THEN** the failure is logged
 - **AND** the engine continues its shutdown sequence
+
+#### Scenario: Concurrent saves produce complete snapshots
+
+- **WHEN** two `save()` calls are issued without awaiting the first
+- **THEN** at most one write is in flight, both promises resolve, the primary holds the
+  latest complete snapshot, `.bak` holds the previous complete snapshot, and no
+  `<filePath>.tmp` remains
 
 ### Requirement: Snapshot Corruption Recovery
 
@@ -229,13 +306,41 @@ The system MUST:
 - Catch and log errors from listener callbacks — one failing listener does not affect others
 - Log error on persistence failures, continue running
 
+#### Scenario: A malformed payload is skipped
+
+- **WHEN** a bridge payload is not the expected array or object shape
+- **THEN** the registry logs a warning and leaves its current data unchanged
+
+#### Scenario: A failing listener does not affect the others
+
+- **WHEN** one registered device or state listener throws
+- **THEN** the error is logged and the remaining listeners still run
+
+#### Scenario: A persistence failure does not stop the engine
+
+- **WHEN** a snapshot cannot be written or read
+- **THEN** the failure is logged and the engine continues running or shutting down
+
 ### Requirement: Disabled Mode
 
-When `DEVICE_REGISTRY_ENABLED=false`:
+When `DEVICE_REGISTRY_ENABLED=false` the system MUST NOT create a registry:
 - No `DeviceRegistry` is created
 - `engine.deviceRegistry` is `null`
 - `automationContext.deviceRegistry` is `null`
 - Device-related triggers (`device_state`, `device_joined`, `device_left`) warn and skip registration
+
+#### Scenario: The registry is absent when disabled
+
+- **WHEN** `DEVICE_REGISTRY_ENABLED=false`
+- **THEN** no `DeviceRegistry` is constructed and both `engine.deviceRegistry` and
+  `automationContext.deviceRegistry` are `null`
+
+#### Scenario: Device triggers warn and are skipped
+
+- **WHEN** an automation declares a `device_state`, `device_joined`, or `device_left`
+  trigger while the registry is disabled
+- **THEN** the trigger is not registered and a warning explains that the registry is
+  disabled
 
 ### Requirement: Device Capability Schema Access
 
