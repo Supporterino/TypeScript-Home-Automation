@@ -274,19 +274,21 @@ describe("OpenMeteoService", () => {
 
     const service = new OpenMeteoService({ location: { latitude: 0, longitude: 0 } }, http, logger);
 
-    expect(service.getCurrent()).rejects.toThrow("HTTP 500");
+    await expect(service.getCurrent()).rejects.toThrow("HTTP 500");
   });
 
   it("throws a descriptive error when the current section is missing (200 error body)", async () => {
     const http = createMockHttp({ error: true, reason: "invalid" });
     const service = new OpenMeteoService({ location: { latitude: 0, longitude: 0 } }, http, logger);
-    expect(service.getCurrent()).rejects.toThrow(/missing the expected `current` section/);
+    await expect(service.getCurrent()).rejects.toThrow(/missing the expected `current` section/);
   });
 
   it("throws a descriptive error when daily arrays are missing", async () => {
     const http = createMockHttp({ current: OPEN_METEO_RESPONSE.current });
     const service = new OpenMeteoService({ location: { latitude: 0, longitude: 0 } }, http, logger);
-    expect(service.getForecast(3)).rejects.toThrow(/missing the expected `daily` forecast arrays/);
+    await expect(service.getForecast(3)).rejects.toThrow(
+      /missing the expected `daily` forecast arrays/,
+    );
   });
 });
 
@@ -483,7 +485,7 @@ describe("OpenWeatherMapService", () => {
       logger,
     );
 
-    expect(service.getCurrent()).rejects.toThrow("HTTP 401");
+    await expect(service.getCurrent()).rejects.toThrow("HTTP 401");
   });
 
   it("throws a descriptive error when the current section is missing (200 error body)", async () => {
@@ -493,7 +495,7 @@ describe("OpenWeatherMapService", () => {
       http,
       logger,
     );
-    expect(service.getCurrent()).rejects.toThrow(/missing the expected `current` section/);
+    await expect(service.getCurrent()).rejects.toThrow(/missing the expected `current` section/);
   });
 
   it("throws a descriptive error when the daily array is missing", async () => {
@@ -503,7 +505,9 @@ describe("OpenWeatherMapService", () => {
       http,
       logger,
     );
-    expect(service.getForecast(2)).rejects.toThrow(/missing the expected `daily` forecast array/);
+    await expect(service.getForecast(2)).rejects.toThrow(
+      /missing the expected `daily` forecast array/,
+    );
   });
 
   describe("caching", () => {
@@ -579,7 +583,7 @@ describe("OpenWeatherMapService", () => {
         logger,
       );
 
-      expect(service.getCurrent()).rejects.toThrow("OpenWeatherMap API error: HTTP 401");
+      await expect(service.getCurrent()).rejects.toThrow("OpenWeatherMap API error: HTTP 401");
     });
 
     it("never logs a request URL carrying the API key", async () => {
