@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Logger } from "pino";
@@ -141,6 +141,26 @@ describe("StateManager persistence delegation", () => {
         (args) => loggedMessage(args) === "Skipping unserializable state value while persisting",
       ),
     ).toBe(true);
+  });
+
+  it("logs a write failure at error and does not wedge later saves", async () => {
+    const recording = createRecordingLogger();
+    const obstruction = join(dir, "blocked");
+    await writeFile(obstruction, "not a directory");
+    const filePath = join(obstruction, "state.json");
+    const state = new StateManager(recording.logger, { persist: true, filePath });
+
+    state.set("key", "value");
+    await expect(state.save()).resolves.toBeUndefined();
+
+    const failed = recording.errorCalls.find(
+      (args) => loggedMessage(args) === "Failed to persist state",
+    );
+    expect(failed?.[0]).toMatchObject({ file: filePath });
+
+    await rm(obstruction);
+    await state.save();
+    expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ key: "value" });
   });
 
   it("declares no persistence lifecycle", async () => {

@@ -99,6 +99,7 @@ describe("HomekitAccessoryCatalog persistence delegation", () => {
       "utf-8",
     );
 
+    expect(source).toContain("new JsonFileStore(");
     for (const banned of [
       "flushTimer",
       "saveChain",
@@ -109,6 +110,37 @@ describe("HomekitAccessoryCatalog persistence delegation", () => {
     ]) {
       expect(source).not.toContain(banned);
     }
+  });
+
+  it("keeps the public persistence API unchanged", async () => {
+    const catalog = new HomekitAccessoryCatalog(logger, filePath);
+
+    expect(typeof catalog.load).toBe("function");
+    expect(typeof catalog.save).toBe("function");
+    expect(typeof catalog.flush).toBe("function");
+
+    expect(catalog.save()).toBeUndefined();
+    expect(await catalog.flush()).toBeUndefined();
+    expect(await catalog.load()).toBeUndefined();
+  });
+
+  it("uses the helper's serialized save from the timer even when save() is replaced", async () => {
+    const debounceMs = 20;
+    const catalog = new HomekitAccessoryCatalog(logger, filePath, { debounceMs });
+    catalog.record(makeDescriptor(), UUID_PLUG);
+
+    // Replace the public scheduling entry point before the coalesced timer fires.
+    // The timer must run the helper's serialized save directly, not re-enter save().
+    let replacedCalls = 0;
+    catalog.save = () => {
+      replacedCalls += 1;
+    };
+
+    await sleep(debounceMs * 5);
+
+    expect(replacedCalls).toBe(0);
+    const raw = JSON.parse(await readFile(filePath, "utf-8")) as { entries: unknown[] };
+    expect(raw.entries).toHaveLength(1);
   });
 
   it("keeps save() synchronous and lets the helper timer write", async () => {

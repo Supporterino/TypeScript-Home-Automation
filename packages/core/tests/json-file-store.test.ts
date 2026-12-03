@@ -171,7 +171,10 @@ describe("JsonFileStore", () => {
     await store.load();
 
     expect(restored).toEqual([{ parsed: { recovered: true }, file: `${filePath}.bak` }]);
-    expect(recording.errorCalls.length).toBeGreaterThan(0);
+    expect(recording.errorCalls[0]?.[1]).toBe(
+      "Persisted state file is corrupt, attempting backup recovery",
+    );
+    expect(recording.errorCalls[0]?.[0]).toMatchObject({ file: filePath });
   });
 
   it("starts empty and logs at debug when the primary is missing", async () => {
@@ -188,6 +191,8 @@ describe("JsonFileStore", () => {
 
     expect(restored).toHaveLength(0);
     expect(recording.debugCalls).toHaveLength(1);
+    expect(recording.debugCalls[0]?.[1]).toBe("No persisted state file found, starting fresh");
+    expect(recording.debugCalls[0]?.[0]).toMatchObject({ file: filePath });
   });
 
   it("starts empty when both the primary and the backup are corrupt", async () => {
@@ -207,6 +212,10 @@ describe("JsonFileStore", () => {
 
     expect(restored).toHaveLength(0);
     expect(recording.errorCalls).toHaveLength(2);
+    expect(recording.errorCalls[1]?.[1]).toBe(
+      "Backup state file missing or corrupt, starting with an empty store",
+    );
+    expect(recording.errorCalls[1]?.[0]).toMatchObject({ file: `${filePath}.bak` });
   });
 
   it("treats a restore validation failure as corruption and applies the backup", async () => {
@@ -265,6 +274,7 @@ describe("JsonFileStore", () => {
   it("writes on every mutation when the flush interval is zero", async () => {
     const filePath = join(dir, "store.json");
     let writes = 0;
+    let persisted = 0;
     const store = makeStore({
       filePath,
       flushIntervalMs: 0,
@@ -272,13 +282,18 @@ describe("JsonFileStore", () => {
         writes += 1;
         return { contents: JSON.stringify({ n: writes }), count: writes };
       },
+      onPersisted: () => {
+        persisted += 1;
+      },
     });
 
     store.scheduleSave();
     store.scheduleSave();
     store.scheduleSave();
 
-    await waitFor(() => writes === 3);
+    // Wait for every write to reach disk, not just for serialization to start: a
+    // fire-and-forget save serializes before its rename, so `writes` alone races.
+    await waitFor(() => persisted === 3);
     expect(writes).toBe(3);
     expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ n: 3 });
   });

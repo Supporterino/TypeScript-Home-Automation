@@ -79,6 +79,19 @@ describe("DeviceStateStore persistence helper", () => {
     }
   });
 
+  it("keeps the public persistence API unchanged", async () => {
+    const store = new DeviceStateStore(logger, { persist: true, filePath: TEST_FILE });
+
+    expect(typeof store.load).toBe("function");
+    expect(typeof store.save).toBe("function");
+    expect(typeof store.flush).toBe("function");
+
+    store.record(GOOD_ID, { state: "ON" }, OBSERVATION);
+    expect(await store.save()).toBeUndefined();
+    expect(await store.flush()).toBeUndefined();
+    expect(await store.load()).toBeUndefined();
+  });
+
   it("declares no persistence lifecycle, flushTimer, saveChain, scheduleFlush, or performSave", async () => {
     const source = await readFile(
       new URL("../src/device-sources/device-state-store.ts", import.meta.url),
