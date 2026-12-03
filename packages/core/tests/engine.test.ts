@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, jest, mock } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import pino from "pino";
+import pino, { type Logger } from "pino";
 import { Automation, type Trigger } from "../src/automation.js";
 import { createEngine, type Engine } from "../src/engine.js";
 import type { ServicePlugin } from "../src/services/service-plugin.js";
@@ -45,6 +45,27 @@ function createTestEngine(overrides: Record<string, unknown> = {}): Engine {
   (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
 
   return engine;
+}
+
+interface CapturedLog {
+  readonly fields: unknown;
+  readonly message: unknown;
+}
+
+/** A pino-shaped test double that records `logger.error` calls. */
+function createCapturingLogger(): { logger: Logger; errors: CapturedLog[] } {
+  const errors: CapturedLog[] = [];
+  const fake = {
+    child: () => fake,
+    info: () => {},
+    warn: () => {},
+    debug: () => {},
+    trace: () => {},
+    error: (fields: unknown, message: unknown) => {
+      errors.push({ fields, message });
+    },
+  };
+  return { logger: fake as unknown as Logger, errors };
 }
 
 // Ensure a fixture directory exists for the empty automations dir
@@ -235,6 +256,66 @@ describe("createEngine", () => {
       const connectMock = engine.mqtt.connect as ReturnType<typeof mock>;
       expect(connectMock).toHaveBeenCalledTimes(2);
     });
+
+    it("runs shutdown steps in order with the state flush before MQTT disconnect", async () => {
+      engine = createTestEngine();
+      await engine.start();
+
+      const order: string[] = [];
+      const record = (label: string): Promise<void> => {
+        order.push(label);
+        return Promise.resolve();
+      };
+      engine.manager.stopAll = mock(() => record("stop-automations"));
+      engine.energy.stop = mock(() => record("stop-energy-aggregator"));
+      engine.devices.stop = mock(() => record("stop-device-sources"));
+      engine.services.stopAll = mock(() => record("stop-service-plugins"));
+      engine.state.flush = mock(() => record("save-state"));
+      engine.mqtt.disconnect = mock(() => record("disconnect-mqtt"));
+
+      await engine.stop();
+
+      expect(order).toEqual([
+        "stop-automations",
+        "stop-energy-aggregator",
+        "stop-device-sources",
+        "stop-service-plugins",
+        "save-state",
+        "disconnect-mqtt",
+      ]);
+    });
+
+    it("logs a failing teardown step and keeps tearing down", async () => {
+      const { logger: capturingLogger, errors } = createCapturingLogger();
+      engine = createEngine({
+        automationsDir: fixturesDir,
+        logger: capturingLogger,
+        config: {
+          httpServer: { port: 0, token: "" },
+          state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+          deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+          deviceState: DEVICE_STATE_DISABLED,
+        },
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() => Promise.resolve());
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+      await engine.start();
+
+      (engine.state as { flush: unknown }).flush = mock(() =>
+        Promise.reject(new Error("flush failed")),
+      );
+
+      await engine.stop();
+
+      const failure = errors.find((entry) => entry.message === "Shutdown step failed");
+      expect(failure?.fields).toMatchObject({ step: "save-state" });
+      const disconnectMock = engine.mqtt.disconnect as ReturnType<typeof mock>;
+      expect(disconnectMock).toHaveBeenCalledTimes(1);
+
+      await engine.start();
+      const connectMock = engine.mqtt.connect as ReturnType<typeof mock>;
+      expect(connectMock).toHaveBeenCalledTimes(2);
+    });
   });
 
   // ── Startup rollback ───────────────────────────────────────────────────
@@ -271,6 +352,72 @@ describe("createEngine", () => {
       // Second attempt: succeed
       await engine.start();
       expect(connectAttempts).toBe(2);
+    });
+
+    it("stops device sources, disconnects MQTT, and re-throws when rollback steps fail", async () => {
+      engine = createTestEngine();
+      let connectAttempts = 0;
+      (engine.mqtt as { connect: unknown }).connect = mock(() => {
+        connectAttempts++;
+        if (connectAttempts === 1) {
+          return Promise.reject(new Error("connect refused"));
+        }
+        return Promise.resolve();
+      });
+      let stopAttempts = 0;
+      (engine.devices as unknown as { stop: unknown }).stop = mock(() => {
+        stopAttempts++;
+        if (stopAttempts === 1) {
+          return Promise.reject(new Error("stop failed"));
+        }
+        return Promise.resolve();
+      });
+
+      await expect(engine.start()).rejects.toThrow("connect refused");
+
+      const disconnectMock = engine.mqtt.disconnect as ReturnType<typeof mock>;
+      expect(disconnectMock).toHaveBeenCalledTimes(1);
+
+      await engine.start();
+      expect(connectAttempts).toBe(2);
+    });
+
+    it("logs a failing rollback step with its label and re-throws the startup error", async () => {
+      const { logger: capturingLogger, errors } = createCapturingLogger();
+      engine = createEngine({
+        automationsDir: fixturesDir,
+        logger: capturingLogger,
+        config: {
+          httpServer: { port: 0, token: "" },
+          state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+          deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+          deviceState: DEVICE_STATE_DISABLED,
+        },
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() =>
+        Promise.reject(new Error("connection refused")),
+      );
+      (engine.devices as unknown as { stop: unknown }).stop = mock(() =>
+        Promise.reject(new Error("stop failed")),
+      );
+
+      await expect(engine.start()).rejects.toThrow("connection refused");
+
+      const failure = errors.find((entry) => entry.message === "Shutdown step failed");
+      expect(failure?.fields).toMatchObject({ step: "stop-device-sources" });
+    });
+
+    it("skips graceful-only persistence during startup rollback", async () => {
+      engine = createTestEngine();
+      const flushSpy = mock(() => Promise.resolve());
+      (engine.state as { flush: unknown }).flush = flushSpy;
+      (engine.mqtt as { connect: unknown }).connect = mock(() =>
+        Promise.reject(new Error("connection refused")),
+      );
+
+      await expect(engine.start()).rejects.toThrow("connection refused");
+
+      expect(flushSpy).not.toHaveBeenCalled();
     });
   });
 

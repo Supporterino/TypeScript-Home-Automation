@@ -569,6 +569,44 @@ export function createEngine(options: EngineOptions): Engine {
 
   let started = false;
 
+  // Each teardown step is isolated: a failure in one step is logged but must
+  // never prevent the remaining steps from running (e.g. a failed state save
+  // must not stop MQTT from disconnecting or the HTTP port from closing).
+  const safe = async (step: () => void | Promise<void>, label: string): Promise<void> => {
+    try {
+      await step();
+    } catch (err) {
+      logger.error({ err, step: label }, "Shutdown step failed");
+    }
+  };
+
+  interface TeardownStep {
+    readonly label: string;
+    readonly run: () => void | Promise<void>;
+    readonly gracefulOnly?: boolean;
+  }
+
+  const teardownSteps: readonly TeardownStep[] = [
+    { label: "stop-automations", run: () => manager.stopAll() },
+    { label: "stop-cron", run: () => cron.stopAll() },
+    { label: "stop-energy-aggregator", run: () => energyAggregator.stop() },
+    { label: "stop-device-sources", run: () => deviceSources.stop() },
+    { label: "stop-service-plugins", run: () => serviceRegistry.stopAll() },
+    { label: "save-device-registry", run: () => deviceRegistry?.save(), gracefulOnly: true },
+    { label: "stop-device-registry", run: () => deviceRegistry?.stop() },
+    { label: "save-state", run: () => stateManager.flush(), gracefulOnly: true },
+    { label: "save-device-state", run: () => deviceStateStore.flush(), gracefulOnly: true },
+    { label: "disconnect-mqtt", run: () => mqtt.disconnect() },
+    { label: "stop-http", run: () => httpServer?.stop() },
+  ];
+
+  const runTeardown = async (graceful: boolean): Promise<void> => {
+    for (const step of teardownSteps) {
+      if (!graceful && step.gracefulOnly) continue;
+      await safe(step.run, step.label);
+    }
+  };
+
   return {
     config,
     logger,
@@ -696,46 +734,7 @@ export function createEngine(options: EngineOptions): Engine {
       } catch (err) {
         logger.error({ err }, "Engine startup failed — rolling back");
         // Best-effort cleanup of whatever was partially started
-        try {
-          await manager.stopAll();
-        } catch {
-          /* already logging above */
-        }
-        try {
-          cron.stopAll();
-        } catch {
-          /* swallow */
-        }
-        try {
-          energyAggregator.stop();
-        } catch {
-          /* swallow */
-        }
-        try {
-          await deviceSources.stop();
-        } catch {
-          /* swallow */
-        }
-        try {
-          await serviceRegistry.stopAll();
-        } catch {
-          /* swallow */
-        }
-        try {
-          deviceRegistry?.stop();
-        } catch {
-          /* swallow */
-        }
-        try {
-          await mqtt.disconnect();
-        } catch {
-          /* swallow */
-        }
-        try {
-          httpServer?.stop();
-        } catch {
-          /* swallow */
-        }
+        await runTeardown(false);
         started = false;
         engineStartedRef.started = false;
         emitReadinessIfChanged();
@@ -750,34 +749,11 @@ export function createEngine(options: EngineOptions): Engine {
 
       logger.info("Stopping Home Automation Engine");
 
-      // Each teardown step is isolated: a failure in one step is logged but must
-      // never prevent the remaining steps from running (e.g. a failed state save
-      // must not stop MQTT from disconnecting or the HTTP port from closing).
-      const safe = async (step: () => void | Promise<void>, label: string): Promise<void> => {
-        try {
-          await step();
-        } catch (err) {
-          logger.error({ err, step: label }, "Shutdown step failed");
-        }
-      };
-
       try {
         await safe(() => httpServer?.setEngineStarted(false), "unmark-http-started");
         engineStartedRef.started = false;
         emitReadinessIfChanged();
-        await safe(() => manager.stopAll(), "stop-automations");
-        await safe(() => cron.stopAll(), "stop-cron");
-        await safe(() => energyAggregator.stop(), "stop-energy-aggregator");
-        await safe(() => deviceSources.stop(), "stop-device-sources");
-        // Run onStop() lifecycle hooks for all registered ServicePlugins.
-        await safe(() => serviceRegistry.stopAll(), "stop-service-plugins");
-        await safe(() => deviceRegistry?.save(), "save-device-registry");
-        await safe(() => deviceRegistry?.stop(), "stop-device-registry");
-        // flush() (not save()) so a pending coalesced write is not lost on shutdown.
-        await safe(() => stateManager.flush(), "save-state");
-        await safe(() => deviceStateStore.flush(), "save-device-state");
-        await safe(() => mqtt.disconnect(), "disconnect-mqtt");
-        await safe(() => httpServer?.stop(), "stop-http");
+        await runTeardown(true);
       } finally {
         // Always clear started, even if a step above threw, so the engine does
         // not remain permanently "started" after a partial teardown.
