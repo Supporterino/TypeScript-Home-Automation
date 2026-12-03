@@ -231,6 +231,26 @@ describe("CachedJsonClient", () => {
         expect(record.obj).not.toHaveProperty("url");
       }
     });
+
+    it("keeps only latitude and longitude when a caller supplies wider fields", async () => {
+      const { http } = createHttp([httpResponse(200, { value: 1 })]);
+      const { logger: recording, records } = capturingLogger();
+      const client = new CachedJsonClient(http, recording, "OpenWeatherMap");
+      // A wider object still assigns: TypeScript allows extra properties outside a fresh literal.
+      const wider = { latitude: 49.4, longitude: 8.7, url: URL, appid: SECRET };
+
+      await client.get(KEY, URL, wider);
+
+      expect(records).toHaveLength(1);
+      expect(records[0]?.obj).toEqual({
+        provider: "OpenWeatherMap",
+        latitude: 49.4,
+        longitude: 8.7,
+      });
+      const serialized = JSON.stringify(records);
+      expect(serialized).not.toContain(URL);
+      expect(serialized).not.toContain(SECRET);
+    });
   });
 
   it("keeps CachedJsonClient absent from the public surface", async () => {

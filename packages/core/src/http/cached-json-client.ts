@@ -6,6 +6,12 @@ interface CacheEntry {
   fetchedAt: number;
 }
 
+/** The only caller-supplied fields the client may log. */
+interface CacheLogCoordinates {
+  readonly latitude?: number;
+  readonly longitude?: number;
+}
+
 const DEFAULT_MAX_ENTRIES = 100;
 
 /**
@@ -25,10 +31,8 @@ export class CachedJsonClient {
     private readonly maxEntries = DEFAULT_MAX_ENTRIES,
   ) {}
 
-  async get<T>(key: string, url: string, logFields?: Record<string, unknown>): Promise<T> {
-    const fields: Record<string, unknown> = logFields
-      ? { ...logFields, provider: this.providerLabel }
-      : { provider: this.providerLabel };
+  async get<T>(key: string, url: string, coordinates?: CacheLogCoordinates): Promise<T> {
+    const fields = this.logFields(coordinates);
 
     const entry = this.cache.get(key);
     if (entry && Date.now() - entry.fetchedAt < this.ttlMs) {
@@ -53,6 +57,17 @@ export class CachedJsonClient {
 
     this.store(key, { data: response.data, fetchedAt: Date.now() });
     return response.data;
+  }
+
+  private logFields(coordinates?: CacheLogCoordinates): Record<string, unknown> {
+    const fields: Record<string, unknown> = { provider: this.providerLabel };
+    if (coordinates?.latitude !== undefined) {
+      fields.latitude = coordinates.latitude;
+    }
+    if (coordinates?.longitude !== undefined) {
+      fields.longitude = coordinates.longitude;
+    }
+    return fields;
   }
 
   private store(key: string, entry: CacheEntry): void {
