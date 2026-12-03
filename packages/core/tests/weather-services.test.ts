@@ -586,17 +586,17 @@ describe("OpenWeatherMapService", () => {
       expect(serialized).not.toContain("onecall");
     });
 
-    it("delegates caching to the client without declaring its own cache members", () => {
-      const source = readFileSync(
-        join(import.meta.dir, "../src/services/openweathermap-service.ts"),
-        "utf8",
-      );
+    it("both weather services delegate caching to the client without declaring cache members", () => {
+      for (const file of ["open-meteo-service.ts", "openweathermap-service.ts"]) {
+        const source = readFileSync(join(import.meta.dir, `../src/services/${file}`), "utf8");
 
-      for (const member of ["cacheTtlMs", "fetchedAt", "fetchOneCall"]) {
-        expect(source).not.toContain(member);
+        for (const member of ["cacheTtlMs", "fetchedAt", "fetchData", "fetchOneCall"]) {
+          expect(source).not.toContain(member);
+        }
+        // Matches `this.cache` and declarations such as `private cache: ...` / `cache = ...`.
+        expect(source).not.toMatch(/\bthis\.cache\b|\bcache\s*\??\s*[:=]/);
+        expect(source).toContain("CachedJsonClient");
       }
-      expect(source).not.toMatch(/\bthis\.cache\b/);
-      expect(source).toContain("CachedJsonClient");
     });
   });
 });
