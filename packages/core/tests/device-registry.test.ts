@@ -1039,6 +1039,26 @@ describe("DeviceRegistry", () => {
       }
     });
 
+    it("keeps the public persistence API unchanged", async () => {
+      const { mkdtemp, rm } = await import("node:fs/promises");
+      const { tmpdir } = await import("node:os");
+      const dir = await mkdtemp(join(tmpdir(), "ts-ha-registry-api-"));
+      try {
+        const registry = makePersistedRegistry({
+          persist: true,
+          filePath: join(dir, "device-registry.json"),
+        });
+
+        expect(typeof registry.load).toBe("function");
+        expect(typeof registry.save).toBe("function");
+
+        expect(await registry.save()).toBeUndefined();
+        expect(await registry.load()).toBeUndefined();
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+
     /** Build a registry with specific persistence options and a mock mqtt. */
     function makePersistedRegistry(
       persistenceOptions: DeviceRegistryPersistenceOptions,
