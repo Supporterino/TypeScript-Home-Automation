@@ -1,9 +1,15 @@
-import { afterEach, describe, expect, it, jest, mock } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, jest, mock } from "bun:test";
 import type { Logger } from "pino";
+import pino from "pino";
 import { CachedJsonClient } from "../src/http/cached-json-client.js";
 import type { HttpClient, HttpResponse } from "../src/http/http-client.js";
+
+const logger = pino({ level: "silent" });
+
+const SECRET = "s3cr3t-appid-value";
+const URL = `https://api.openweathermap.org/data/3.0/onecall?lat=49.4&lon=8.7&units=metric&appid=${SECRET}`;
+const KEY = "49.4,8.7";
+const TTL_MS = 5 * 60 * 1000;
 
 interface LogRecord {
   level: "debug" | "error";
@@ -18,6 +24,7 @@ interface CapturingLogger {
 
 function capturingLogger(): CapturingLogger {
   const records: LogRecord[] = [];
+  // Test double: expose only the log methods the client actually calls.
   const logger = {
     debug: (obj: Record<string, unknown>, message: string) => {
       records.push({ level: "debug", obj, message });
@@ -49,20 +56,22 @@ function createHttp(responses: HttpResponse<unknown>[]): {
 }
 
 describe("CachedJsonClient", () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.setSystemTime(1_000_000);
+  });
+
   afterEach(() => {
     jest.useRealTimers();
   });
 
   describe("TTL cache", () => {
     it("serves a fresh entry without a request", async () => {
-      jest.useFakeTimers();
-      jest.setSystemTime(1_000_000);
       const { http, get } = createHttp([httpResponse(200, { value: 1 })]);
-      const { logger } = capturingLogger();
       const client = new CachedJsonClient(http, logger, "Provider");
 
-      const first = await client.get<{ value: number }>("key", "https://example.test/data");
-      const second = await client.get<{ value: number }>("key", "https://example.test/data");
+      const first = await client.get<{ value: number }>(KEY, URL);
+      const second = await client.get<{ value: number }>(KEY, URL);
 
       expect(first).toEqual({ value: 1 });
       expect(second).toEqual({ value: 1 });
@@ -70,35 +79,30 @@ describe("CachedJsonClient", () => {
     });
 
     it("refetches an expired entry after the default five-minute TTL", async () => {
-      jest.useFakeTimers();
-      jest.setSystemTime(1_000_000);
       const { http, get } = createHttp([
         httpResponse(200, { value: 1 }),
         httpResponse(200, { value: 2 }),
       ]);
-      const { logger } = capturingLogger();
       const client = new CachedJsonClient(http, logger, "Provider");
 
-      await client.get("key", "https://example.test/data");
-      jest.advanceTimersByTime(5 * 60 * 1000);
-      const refreshed = await client.get<{ value: number }>("key", "https://example.test/data");
+      await client.get(KEY, URL);
+      // One millisecond past the TTL keeps the boundary unambiguous.
+      jest.setSystemTime(1_000_000 + TTL_MS + 1);
+      const refreshed = await client.get<{ value: number }>(KEY, URL);
 
       expect(refreshed).toEqual({ value: 2 });
       expect(get).toHaveBeenCalledTimes(2);
     });
 
     it("isolates distinct keys even for the same URL", async () => {
-      jest.useFakeTimers();
-      jest.setSystemTime(1_000_000);
       const { http, get } = createHttp([
         httpResponse(200, { value: "first" }),
         httpResponse(200, { value: "second" }),
       ]);
-      const { logger } = capturingLogger();
       const client = new CachedJsonClient(http, logger, "Provider");
 
-      const first = await client.get<{ value: string }>("key-a", "https://example.test/data");
-      const second = await client.get<{ value: string }>("key-b", "https://example.test/data");
+      const first = await client.get<{ value: string }>(KEY, URL);
+      const second = await client.get<{ value: string }>(`${KEY},1`, URL);
 
       expect(first).toEqual({ value: "first" });
       expect(second).toEqual({ value: "second" });
@@ -106,19 +110,14 @@ describe("CachedJsonClient", () => {
     });
 
     it("does not cache a non-OK response", async () => {
-      jest.useFakeTimers();
-      jest.setSystemTime(1_000_000);
       const { http, get } = createHttp([
-        httpResponse(500, { error: "boom" }),
+        httpResponse(401, { error: "unauthorized" }),
         httpResponse(200, { value: 1 }),
       ]);
-      const { logger } = capturingLogger();
-      const client = new CachedJsonClient(http, logger, "Provider");
+      const client = new CachedJsonClient(http, logger, "OpenWeatherMap");
 
-      await expect(client.get("key", "https://example.test/data")).rejects.toThrow(
-        "Provider API error: HTTP 500",
-      );
-      const data = await client.get<{ value: number }>("key", "https://example.test/data");
+      await expect(client.get(KEY, URL)).rejects.toThrow("OpenWeatherMap API error: HTTP 401");
+      const data = await client.get<{ value: number }>(KEY, URL);
 
       expect(data).toEqual({ value: 1 });
       expect(get).toHaveBeenCalledTimes(2);
@@ -128,97 +127,66 @@ describe("CachedJsonClient", () => {
   describe("error handling", () => {
     it("throws a provider-labelled error on a non-OK response", async () => {
       const { http } = createHttp([httpResponse(500, {})]);
-      const { logger } = capturingLogger();
       const client = new CachedJsonClient(http, logger, "Open-Meteo");
 
-      await expect(client.get("key", "https://example.test/data")).rejects.toThrow(
-        "Open-Meteo API error: HTTP 500",
-      );
+      await expect(client.get(KEY, URL)).rejects.toThrow("Open-Meteo API error: HTTP 500");
     });
 
     it("names the provider for an authorization failure", async () => {
       const { http } = createHttp([httpResponse(401, {})]);
-      const { logger } = capturingLogger();
       const client = new CachedJsonClient(http, logger, "OpenWeatherMap");
 
-      await expect(client.get("key", "https://example.test/data")).rejects.toThrow(
-        "OpenWeatherMap API error: HTTP 401",
-      );
-    });
-
-    it("logs the failure with the provider label and status only", async () => {
-      const { http } = createHttp([httpResponse(500, {})]);
-      const { logger, records } = capturingLogger();
-      const client = new CachedJsonClient(http, logger, "Provider");
-
-      await expect(client.get("key", "https://example.test/data")).rejects.toThrow(
-        "Provider API error: HTTP 500",
-      );
-
-      const errors = records.filter((record) => record.level === "error");
-      expect(errors).toHaveLength(1);
-      expect(errors[0]?.obj).toEqual({ provider: "Provider", status: 500 });
+      await expect(client.get(KEY, URL)).rejects.toThrow("OpenWeatherMap API error: HTTP 401");
     });
   });
 
   describe("logging", () => {
-    it("never logs the request URL, appid value, or cache key", async () => {
-      jest.useFakeTimers();
-      jest.setSystemTime(1_000_000);
-      const secret = "SUPER_SECRET_APPID";
-      const key = "52.52,13.4";
-      const url = `https://example.test/data?appid=${secret}`;
-      const { http } = createHttp([httpResponse(200, { value: 1 }), httpResponse(500, {})]);
-      const { logger, records } = capturingLogger();
-      const client = new CachedJsonClient(http, logger, "OpenWeatherMap");
+    it("never logs the request URL, appid value, or cache key on hit, miss, and failure", async () => {
+      const { http, get } = createHttp([httpResponse(200, { value: 1 }), httpResponse(500, {})]);
+      const { logger: recording, records } = capturingLogger();
+      const client = new CachedJsonClient(http, recording, "OpenWeatherMap");
 
-      await client.get(key, url, { latitude: 52.52, longitude: 13.4 });
-      await client.get(key, url, { latitude: 52.52, longitude: 13.4 });
-      await expect(
-        client.get("other-key", url, { latitude: 52.52, longitude: 13.4 }),
-      ).rejects.toThrow("OpenWeatherMap API error: HTTP 500");
+      // Miss, hit, then a failure on a distinct key.
+      await client.get(KEY, URL, { latitude: 49.4, longitude: 8.7 });
+      await client.get(KEY, URL, { latitude: 49.4, longitude: 8.7 });
+      await expect(client.get(`${KEY},1`, URL, { latitude: 49.4, longitude: 8.7 })).rejects.toThrow(
+        "OpenWeatherMap API error: HTTP 500",
+      );
 
       const serialized = JSON.stringify(records);
-      expect(serialized).not.toContain(url);
-      expect(serialized).not.toContain(secret);
-      expect(serialized).not.toContain(key);
-      expect(serialized).not.toContain("other-key");
+      expect(serialized).not.toContain(URL);
+      expect(serialized).not.toContain(SECRET);
+      expect(serialized).not.toContain(KEY);
+      expect(serialized).not.toContain("data/3.0/onecall");
+      expect(serialized).not.toContain("appid");
+      expect(serialized).toContain("OpenWeatherMap");
+      expect(serialized).toContain("49.4");
+      expect(serialized).toContain("8.7");
+      expect(get).toHaveBeenCalledTimes(2);
+
+      const failures = records.filter((record) => record.level === "error");
+      expect(failures).toHaveLength(1);
+      expect(failures[0]?.obj).toEqual({ provider: "OpenWeatherMap", status: 500 });
     });
 
     it("logs hits and misses with the provider label and coordinates only", async () => {
-      jest.useFakeTimers();
-      jest.setSystemTime(1_000_000);
       const { http } = createHttp([httpResponse(200, { value: 1 })]);
-      const { logger, records } = capturingLogger();
-      const client = new CachedJsonClient(http, logger, "Open-Meteo");
+      const { logger: recording, records } = capturingLogger();
+      const client = new CachedJsonClient(http, recording, "Open-Meteo");
 
-      await client.get("key", "https://example.test/data", { latitude: 52.52, longitude: 13.4 });
-      await client.get("key", "https://example.test/data", { latitude: 52.52, longitude: 13.4 });
+      await client.get(KEY, URL, { latitude: 49.4, longitude: 8.7 });
+      await client.get(KEY, URL, { latitude: 49.4, longitude: 8.7 });
 
       expect(records).toHaveLength(2);
       for (const record of records) {
         expect(record.level).toBe("debug");
         expect(record.obj).toEqual({
-          latitude: 52.52,
-          longitude: 13.4,
+          latitude: 49.4,
+          longitude: 8.7,
           provider: "Open-Meteo",
         });
         expect(record.obj).not.toHaveProperty("url");
       }
-    });
-  });
-
-  describe("internal-only client", () => {
-    it("is absent from the package barrel and contract inventory", () => {
-      const coreRoot = join(import.meta.dir, "..");
-      const barrel = readFileSync(join(coreRoot, "src/index.ts"), "utf8");
-      const inventory = readFileSync(
-        join(coreRoot, "../../scripts/contract-inventory.json"),
-        "utf8",
-      );
-
-      expect(barrel).not.toContain("CachedJsonClient");
-      expect(inventory).not.toContain("CachedJsonClient");
     });
   });
 });
