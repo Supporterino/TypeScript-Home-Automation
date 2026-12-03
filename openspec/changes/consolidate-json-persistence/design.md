@@ -155,8 +155,11 @@ enabled default.
   remain. `flushTimer`, `saveChain`, `performSave()`, and `scheduleFlush()` are
   deleted.
 - `DeviceStateStore`: same, with its existing `restore()` and serializer.
-- `HomekitAccessoryCatalog`: constructor builds the helper with `debounceMs` as
-  `flushIntervalMs`; `load()` delegates; `save(): void` calls `scheduleSave()`;
+- `HomekitAccessoryCatalog`: constructor builds the helper with
+  `flushIntervalMs: Math.max(debounceMs, 1)` — a 1 ms floor, because the helper treats
+  `flushIntervalMs: 0` as write-per-mutation while the catalog's documented
+  `debounceMs: 0` must still coalesce a synchronous burst into one write;
+  `load()` delegates; `save(): void` calls `scheduleSave()`;
   `flush()` delegates; `restore()`, the serializer wrapper, `saveObservation()` and
   its `LAST_SEEN_PERSIST_INTERVAL_MS` throttle, and the mutation methods remain.
   `performWrite()` and the manual chain are deleted.
