@@ -120,8 +120,9 @@ and MUST NOT prevent later steps. After all steps, `started` MUST be reset to
 #### Scenario: Shutdown steps run in order
 
 - **WHEN** `stop()` runs
-- **THEN** it unmarks the engine as started on the HTTP server, calls `onStop()` on
-  all automations in reverse registration order, stops all cron jobs, stops the
+- **THEN** it unmarks the engine as started on the HTTP server, stops every
+  automation as one step through `AutomationManager.stopAll()` (ordering inside
+  `stopAll()` is owned by the automations capability), stops all cron jobs, stops the
   energy aggregator's sampling timer, stops the device sources, calls `onStop()` on
   all `ServicePlugin` instances, saves the device registry when persistence is
   enabled, stops the device registry, flushes pending state when persistence is

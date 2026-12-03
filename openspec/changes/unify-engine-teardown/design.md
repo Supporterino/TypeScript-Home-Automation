@@ -197,6 +197,14 @@ touches no shared contract, HTTP API, event payload, or persisted format.
 - **Existing weak isolation test.** `engine.test.ts:217` does not exercise a failing
   step because it mocks `save` instead of `flush`. It is deliberately not modified;
   the new rejecting-`flush` case supplies the missing proof.
+- **Automation stop order is not restated here.** `AutomationManager.stopAll()`
+  iterates `records` in insertion order (`packages/core/src/automation-manager.ts:696`),
+  while `openspec/specs/automations/spec.md` (step 7 of the `stopAll()` contract) and
+  the current `openspec/specs/engine/spec.md` say "reverse registration order". The
+  shutdown scenario therefore describes the automation stop as one labelled step and
+  leaves its internal ordering to the automations capability, rather than asserting a
+  rule the code does not meet. Reconciling the two is a separate change: implement
+  reverse iteration in `stopAll()` with a test, or amend the automations requirement.
 
 ## Migration Plan
 
