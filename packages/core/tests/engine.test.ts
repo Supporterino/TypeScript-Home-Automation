@@ -283,6 +283,7 @@ describe("createEngine", () => {
         "save-state",
         "disconnect-mqtt",
       ]);
+      expect(order.indexOf("save-state")).toBeLessThan(order.indexOf("disconnect-mqtt"));
     });
 
     it("logs a failing teardown step and keeps tearing down", async () => {
@@ -305,7 +306,7 @@ describe("createEngine", () => {
         Promise.reject(new Error("flush failed")),
       );
 
-      await engine.stop();
+      await expect(engine.stop()).resolves.toBeUndefined();
 
       const failure = errors.find((entry) => entry.message === "Shutdown step failed");
       expect(failure?.fields).toMatchObject({ step: "save-state" });
@@ -397,6 +398,7 @@ describe("createEngine", () => {
       (engine.mqtt as { connect: unknown }).connect = mock(() =>
         Promise.reject(new Error("connection refused")),
       );
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
       (engine.devices as unknown as { stop: unknown }).stop = mock(() =>
         Promise.reject(new Error("stop failed")),
       );
@@ -404,7 +406,17 @@ describe("createEngine", () => {
       await expect(engine.start()).rejects.toThrow("connection refused");
 
       const failure = errors.find((entry) => entry.message === "Shutdown step failed");
-      expect(failure?.fields).toMatchObject({ step: "stop-device-sources" });
+      expect(failure?.fields).toMatchObject({
+        step: "stop-device-sources",
+        err: expect.any(Error),
+      });
+      expect(errors.some((entry) => entry.message === "Engine startup failed — rolling back")).toBe(
+        true,
+      );
+
+      // Later rollback steps still ran despite the failed device-source stop.
+      const disconnectMock = engine.mqtt.disconnect as ReturnType<typeof mock>;
+      expect(disconnectMock).toHaveBeenCalledTimes(1);
     });
 
     it("skips graceful-only persistence during startup rollback", async () => {
