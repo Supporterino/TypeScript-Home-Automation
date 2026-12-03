@@ -936,6 +936,10 @@
           "minimum": 1,
           "maximum": 10
         },
+        "rewords": {
+          "default": false,
+          "type": "boolean"
+        },
         "quick": {
           "default": {},
           "type": "object",

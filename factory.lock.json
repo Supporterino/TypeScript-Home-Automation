@@ -1,6 +1,6 @@
 {
   "lockVersion": 1,
-  "factoryVersion": "1.4.0",
+  "factoryVersion": "1.5.0",
   "configSchemaVersion": 4,
   "tools": {
     "git": {
@@ -119,196 +119,196 @@
     },
     ".gitignore": {
       "template": "gitignore",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "block",
       "sha256": "ca05a350af4cdb919ccac81dc7f594a3b4875656d9ec6df7f3d25a79b7f4a204",
       "blob": "0714a319347371d2226506fe8b93483eec507db6"
     },
     ".graphifyignore": {
       "template": "graphifyignore",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "d6ad5d7e9ea159c7b24d60c5497ccb1b9bb2784bcd9e15745de94cbdee802d59",
       "blob": "60951bfb36a720384346feae58188f0626b3663b"
     },
     ".opencode/addons/ponytail/.opencode/command/ponytail-review.md": {
       "template": "addons/ponytail/.opencode/command/ponytail-review.md",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "444d0b0a94e7a7d312a2c7ef906adbc3009ef0d00927d25d4e7ad4e944555e3d",
       "blob": "3d4dae8bcb8fa1714b75acf2edc6c2607e926f4a"
     },
     ".opencode/addons/ponytail/AGENTS.md": {
       "template": "addons/ponytail/AGENTS.md",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "b98b15e1d683ee205e124b52b8d330128593f4a87b545cf8185e2712cd1bb25f",
       "blob": "ee5d6f1d6c1e4ff197a41d3ff43fa6597dbc81d4"
     },
     ".opencode/addons/ponytail/LICENSE": {
       "template": "addons/ponytail/LICENSE",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "fb1bc6909ac3ef82d5c22106e32ef682b0cff66788fa915fb9b53b15c9d2f3ab",
       "blob": "715d483338cea4365f0d91a27799cf61226d6bcf"
     },
     ".opencode/addons/ponytail/PRECEDENCE.md": {
       "template": "addons/ponytail/PRECEDENCE.md",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "cde5b07697ff7af16e72630ec23afcda23bf9291f68ab07c94b4750edc8ba55f",
       "blob": "09deb761da2ae0b7a62421e94e8b87f1dcdb2914"
     },
     ".opencode/addons/ponytail/skills/ponytail-review/SKILL.md": {
       "template": "addons/ponytail/skills/ponytail-review/SKILL.md",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "33fe4ebe22a460924e5d4a261e223df22e409cc94ab76182bee9fb91a3ef022e",
       "blob": "a50e3ac6ded6fccc9edae34ce37877bbce11e3fa"
     },
     ".opencode/addons/ponytail/skills/ponytail/SKILL.md": {
       "template": "addons/ponytail/skills/ponytail/SKILL.md",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "9badd22a32e19cb884e46dfa8d3aae82bb81dfa5484105b8b4f0262df823a509",
       "blob": "d64edd32265ba21cbf5270158f04e97d96925f27"
     },
     ".opencode/agents/architect.md": {
       "template": "agents/architect",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "3ce724e629d5b5d7472cfc45ea7601c01d15fb7dd09a289c5ef16ef81048c99f",
       "blob": "555e05566a3a043beeb83f2473ed9fbf35f759d0"
     },
     ".opencode/agents/contract-reviewer.md": {
       "template": "agents/contract-reviewer",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "7a94a17bf1934429ee8e87562d7e67296a9b0f236f189add677db2389d5a4d52",
       "blob": "aab9901a8be1e420ca023e369c3fc24d5c60d0eb"
     },
     ".opencode/agents/explorer.md": {
       "template": "agents/explorer",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "1f442022f5000d435c0d864e0d3b46cef4978502ec91cae5266f63b7c7815fd3",
       "blob": "ad737bda92371f1151878500f64dc70306759bf1"
     },
     ".opencode/agents/implementer-ts-ha.md": {
       "template": "agents/implementer",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "8929d14e9ac2d728eab1d4c31f503363490e90e9b65c1e269e3360a4bc057235",
       "blob": "f40738022460f75c42d7c7fc6276b543fdb51973"
     },
     ".opencode/agents/orchestrator.md": {
       "template": "agents/orchestrator",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "ebf40f723a7849e1da27fc94e29f19b8a68e9ecf1c7f6198a98d8ca9165e85e7",
       "blob": "c6bc94f5de15826e10d54232736c2b71514b32a8"
     },
     ".opencode/agents/reviewer.md": {
       "template": "agents/reviewer",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "c8ff65f2469b086e37db76759f017199df89d354c9046ef626942258b928e3ee",
       "blob": "6cb946643c8ed8e265bb949780937a2315197464"
     },
     ".opencode/agents/tester.md": {
       "template": "agents/tester",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "efc38bac5e88a5512676e863b632e77bba16c8010d873e16b5f3962d995b7ff6",
       "blob": "0e585384fd39040d58c6aaeb185701382c7e4079"
     },
     ".opencode/opencode.jsonc": {
       "template": "opencode-config",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "036e0292c40ec1cb1b48357922144fdb47f54d392952386000e92fdd1b336be4",
       "blob": "ee7a16e842255b6fae2e350adbca66bbe0d0579b"
     },
     ".opencode/plugins/factory.js": {
       "template": "plugin",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "56acd4763de3d9d1e6fd5ade4d3fac2dacdda55aed679e7a910911505a0d0a50",
       "blob": "e66b2b42a7583b435f795c7a0896f8d606e1919d"
     },
     ".opencode/schemas/factory.config.schema.json": {
       "template": "config-schema",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
-      "sha256": "cb34e4eaac88021d9d3c85ab3e0037470433ee7aafcc6d96ae86e65e1364939c",
-      "blob": "c756d791b9870bb45fdfdf0717610567ebde6cf0"
+      "sha256": "9c6793705b2298687d2404701dd96643dd14aae7596ecc53b89fe639b471f748",
+      "blob": "6dc158d2ab04ed3e31b8e8ed4349e1e20488fd7d"
     },
     ".opencode/schemas/handoff.schema.json": {
       "template": "handoff-schema",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "984f4e54ec7c4926e955c17bb014907004e1cc2f2718165f40e43a2ccbd60ce8",
       "blob": "9109443f4f8c8c3fbcee68a16a0fcddf3647488f"
     },
     ".opencode/standards/go.md": {
       "template": "standards/go",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "24122ca31c9454e5552cf8dfa7d69139ff8f2dd0298ca6f91fdff42e0bf05de0",
       "blob": "9e9a6be1c1a2a8ccfdd6b95a5547ae55fc675466"
     },
     ".opencode/standards/helm.md": {
       "template": "standards/helm",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "1ee68e6a1f74968ac045b96c1fca595854188e0e197b04df3fb159fac8a2b609",
       "blob": "a05d629f29e3e90382ef5913c3d722aac9ef97a4"
     },
     ".opencode/standards/python.md": {
       "template": "standards/python",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "a37b6e45c989b7b8a4d3c0cec4fbde4fa9dd2424fc04a3fb31d7fc841d780391",
       "blob": "6b69dadf2eef2fea72d4be01891fd14d505bc9ea"
     },
     ".opencode/standards/react.md": {
       "template": "standards/react",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "34810be7d4d38cc1654ddd63fa8ca3689e2a0946116582e48dd9065368dc0c88",
       "blob": "22c5adb95b4b284f4c6e90560bac6934afb6fd98"
     },
     ".opencode/standards/rust.md": {
       "template": "standards/rust",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "193126ba95ec7550dbab0bb673defd6ca2944deff6de9f24ab79d83a2ecfc0ec",
       "blob": "215eeedaa7e07fb8e2919c2937ce42867457fe18"
     },
     ".opencode/standards/swift.md": {
       "template": "standards/swift",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "0b60f8d25af564a61d387a55dbf32faa4c4f9a9d94b22ac3b39a0da9a72603f6",
       "blob": "508ab4d16507303e0a99856461588567eb84c0ee"
     },
     ".opencode/standards/tauri.md": {
       "template": "standards/tauri",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "3bb3067ee64ce5c9bb0d0a47dbcfa4d014066c73594e0a22ece6130f85dcdcb9",
       "blob": "3f6c8f9ce19b217e5febc434af8216feac6ed3d2"
     },
     ".opencode/standards/typescript.md": {
       "template": "standards/typescript",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "file",
       "sha256": "5d9538558650e0fc080fa32ee83f6b49a43f651a7298c902280ada1bcc8a5bca",
       "blob": "0cbb99d31edc93a5706adbe5ba97b2ecc296e508"
     },
     "AGENTS.md": {
       "template": "agents-md",
-      "templateVersion": "1.4.0",
+      "templateVersion": "1.5.0",
       "mode": "block",
       "sha256": "f94562a19703d16d7d74fa9b138e02ef1fdeb4427ee48a69223aba41c768fe59",
       "blob": "1fbe94f721bde830310dea0434c079cb0e0f5ad2"
