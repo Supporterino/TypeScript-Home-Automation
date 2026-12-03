@@ -6,6 +6,7 @@ import type {
   WeatherService,
 } from "@ts-ha/shared/types/weather";
 import type { Logger } from "pino";
+import { CachedJsonClient } from "../http/cached-json-client.js";
 import type { HttpClient } from "../http/http-client.js";
 
 /**
@@ -56,29 +57,20 @@ interface OMCurrentResponse {
  */
 export class OpenMeteoService implements WeatherService {
   private readonly baseUrl: string;
-
-  /** Cached API response with TTL, keyed by the resolved coordinates. */
-  private cache: {
-    data: OMCurrentResponse;
-    fetchedAt: number;
-    forecastDays: number;
-    latitude: number;
-    longitude: number;
-  } | null = null;
-
-  /** Cache TTL in milliseconds (default: 5 minutes). */
-  private readonly cacheTtlMs = 5 * 60 * 1000;
+  private readonly client: CachedJsonClient;
 
   constructor(
     private readonly config: OpenMeteoConfig,
-    private readonly http: HttpClient,
-    private readonly logger: Logger,
+    http: HttpClient,
+    logger: Logger,
   ) {
     this.baseUrl = config.baseUrl ?? "https://api.open-meteo.com";
+    this.client = new CachedJsonClient(http, logger, "Open-Meteo");
   }
 
   async getCurrent(location?: WeatherLocation): Promise<CurrentWeather> {
-    const data = await this.fetchData(1, location);
+    const { latitude, longitude } = location ?? this.config.location;
+    const data = await this.request(1, latitude, longitude);
     const c = data.current;
     if (c === null || typeof c !== "object") {
       throw new Error("Open-Meteo response is missing the expected `current` section");
@@ -103,7 +95,8 @@ export class OpenMeteoService implements WeatherService {
   }
 
   async getForecast(days = 5, location?: WeatherLocation): Promise<DailyForecast[]> {
-    const data = await this.fetchData(Math.min(days, 16), location);
+    const { latitude, longitude } = location ?? this.config.location;
+    const data = await this.request(Math.min(days, 16), latitude, longitude);
     const d = data.daily;
     if (d === null || typeof d !== "object" || !Array.isArray(d.time)) {
       throw new Error("Open-Meteo response is missing the expected `daily` forecast arrays");
@@ -139,25 +132,11 @@ export class OpenMeteoService implements WeatherService {
     return result;
   }
 
-  private async fetchData(
+  private async request(
     forecastDays: number,
-    location?: WeatherLocation,
+    latitude: number,
+    longitude: number,
   ): Promise<OMCurrentResponse> {
-    const { latitude, longitude } = location ?? this.config.location;
-
-    // Return cached data if still fresh, for the same coordinates, and
-    // covering enough forecast days. Including the coordinates keeps an
-    // override request from serving another location's cached response.
-    if (
-      this.cache &&
-      Date.now() - this.cache.fetchedAt < this.cacheTtlMs &&
-      this.cache.forecastDays >= forecastDays &&
-      this.cache.latitude === latitude &&
-      this.cache.longitude === longitude
-    ) {
-      return this.cache.data;
-    }
-
     const params = [
       `latitude=${latitude}`,
       `longitude=${longitude}`,
@@ -168,18 +147,8 @@ export class OpenMeteoService implements WeatherService {
     ].join("&");
 
     const url = `${this.baseUrl}/v1/forecast?${params}`;
-
-    this.logger.debug({ latitude, longitude }, "Fetching Open-Meteo data");
-    const response = await this.http.get<OMCurrentResponse>(url);
-
-    if (!response.ok) {
-      const errMsg = `Open-Meteo API error: HTTP ${response.status}`;
-      this.logger.error({ status: response.status }, errMsg);
-      throw new Error(errMsg);
-    }
-
-    this.cache = { data: response.data, fetchedAt: Date.now(), forecastDays, latitude, longitude };
-    return response.data;
+    const key = `${latitude},${longitude},${forecastDays}`;
+    return this.client.get<OMCurrentResponse>(key, url, { latitude, longitude });
   }
 }
 

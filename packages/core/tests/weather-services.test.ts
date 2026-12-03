@@ -61,6 +61,10 @@ const OPEN_METEO_RESPONSE = {
 };
 
 describe("OpenMeteoService", () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it("maps current weather correctly", async () => {
     const http = createMockHttp(OPEN_METEO_RESPONSE);
     const service = new OpenMeteoService(
@@ -165,6 +169,72 @@ describe("OpenMeteoService", () => {
     expect(calls[0][0] as string).toContain("latitude=49.4");
     expect(calls[1][0] as string).toContain("latitude=1");
     expect(calls[1][0] as string).toContain("longitude=2");
+  });
+
+  it("reuses the response for repeated calls for the same key", async () => {
+    const http = createMockHttp(OPEN_METEO_RESPONSE);
+    const service = new OpenMeteoService(
+      { location: { latitude: 49.4, longitude: 8.7 } },
+      http,
+      logger,
+    );
+
+    await service.getCurrent();
+    await service.getCurrent();
+
+    expect(http.get as unknown as ReturnType<typeof mock>).toHaveBeenCalledTimes(1);
+  });
+
+  it("requests forecast_days=5 instead of reusing the one-day entry", async () => {
+    const http = createMockHttp(OPEN_METEO_RESPONSE);
+    const service = new OpenMeteoService(
+      { location: { latitude: 49.4, longitude: 8.7 } },
+      http,
+      logger,
+    );
+
+    await service.getCurrent();
+    await service.getForecast(5);
+
+    const get = http.get as unknown as ReturnType<typeof mock>;
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(get.mock.calls[1][0] as string).toContain("forecast_days=5");
+  });
+
+  it("refetches a stale entry after five minutes", async () => {
+    jest.useFakeTimers();
+    jest.setSystemTime(1_000_000);
+    const http = createMockHttp(OPEN_METEO_RESPONSE);
+    const service = new OpenMeteoService(
+      { location: { latitude: 49.4, longitude: 8.7 } },
+      http,
+      logger,
+    );
+
+    await service.getCurrent();
+    jest.advanceTimersByTime(5 * 60 * 1000);
+    await service.getCurrent();
+
+    expect(http.get as unknown as ReturnType<typeof mock>).toHaveBeenCalledTimes(2);
+  });
+
+  it("throws on a non-OK response and does not cache it", async () => {
+    let call = 0;
+    const get = mock(() => {
+      call++;
+      return Promise.resolve(
+        call === 1
+          ? { status: 500, ok: false, headers: new Headers(), data: {} }
+          : { status: 200, ok: true, headers: new Headers(), data: OPEN_METEO_RESPONSE },
+      );
+    });
+    const http = { get } as unknown as HttpClient;
+    const service = new OpenMeteoService({ location: { latitude: 0, longitude: 0 } }, http, logger);
+
+    await expect(service.getCurrent()).rejects.toThrow("Open-Meteo API error: HTTP 500");
+    await service.getCurrent();
+
+    expect(get).toHaveBeenCalledTimes(2);
   });
 
   it("maps WMO codes to conditions", async () => {
