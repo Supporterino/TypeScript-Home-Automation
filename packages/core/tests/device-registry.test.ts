@@ -1056,26 +1056,36 @@ describe("DeviceRegistry", () => {
       );
     }
 
-    it("defaults persist to true when no persistence options are given", async () => {
-      // No `persistenceOptions` argument — exercises the class's own default, not config.ts's.
-      const tmpFile = `/tmp/ts-ha-test-default-persist-${Date.now()}.json`;
-      const { writeFile: wf, mkdir: mk } = await import("node:fs/promises");
-      const { dirname: dn } = await import("node:path");
-      await mk(dn(tmpFile), { recursive: true });
-      await wf(
-        tmpFile,
-        JSON.stringify({ devices: { lamp: makeDevice("lamp") }, states: {} }),
-        "utf-8",
-      );
+    it("Persistence defaults are unchanged when no persistence options are given", async () => {
+      // No `persistenceOptions` argument — exercises the class's own defaults, not config.ts's.
+      const { mkdtemp, readFile: read, rm } = await import("node:fs/promises");
+      const { tmpdir } = await import("node:os");
+      const dir = await mkdtemp(join(tmpdir(), "ts-ha-registry-defaults-"));
+      const previousCwd = process.cwd();
+      const capturing = createCapturingLogger();
+      try {
+        process.chdir(dir);
+        const defaults = new DeviceRegistry(mqttMock.mqtt, config, capturing.logger);
 
-      const registry = new DeviceRegistry(mqttMock.mqtt, config, logger, {}, { filePath: tmpFile });
-      await registry.load();
-      // If persist defaulted to false, load() would be a no-op and the
-      // seeded device would not appear.
-      expect(registry.getDevices().some((d) => d.friendly_name === "lamp")).toBe(true);
+        // Nothing exists at the default path yet, so load() logs the default file and label.
+        await defaults.load();
+        const missingLine = capturing.lines.find(
+          (line) => line.msg === "No persisted device registry file found, starting fresh",
+        );
+        expect(missingLine?.file).toBe("./device-registry.json");
 
-      const { unlink } = await import("node:fs/promises");
-      await unlink(tmpFile).catch(() => {});
+        // persist defaults to true: save() writes the snapshot to ./device-registry.json.
+        await defaults.save();
+        const snapshot = JSON.parse(await read(join(dir, "device-registry.json"), "utf-8")) as {
+          devices: Record<string, unknown>;
+          states: Record<string, unknown>;
+          groups: unknown[];
+        };
+        expect(snapshot).toEqual({ devices: {}, states: {}, groups: [] });
+      } finally {
+        process.chdir(previousCwd);
+        await rm(dir, { recursive: true, force: true });
+      }
     });
 
     it("load() is a no-op when persist is false", async () => {
