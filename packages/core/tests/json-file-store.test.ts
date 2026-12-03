@@ -110,6 +110,51 @@ describe("JsonFileStore", () => {
     expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ ok: true });
   });
 
+  it("keeps saving after the failure callback throws", async () => {
+    const obstruction = join(dir, "blocked");
+    await writeFile(obstruction, "not a directory");
+    const filePath = join(obstruction, "store.json");
+    const store = makeStore({
+      filePath,
+      serialize: () => ({ contents: JSON.stringify({ ok: true }), count: 1 }),
+      onPersistFailed: () => {
+        throw new Error("failure callback exploded");
+      },
+    });
+
+    await expect(store.save()).resolves.toBeUndefined();
+
+    await rm(obstruction);
+    await store.save();
+    expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ ok: true });
+  });
+
+  it("keeps saving when the failure callback and the logger both throw", async () => {
+    const obstruction = join(dir, "blocked");
+    await writeFile(obstruction, "not a directory");
+    const filePath = join(obstruction, "store.json");
+    const store = makeStore({
+      filePath,
+      logger: {
+        debug: () => undefined,
+        warn: () => undefined,
+        error: () => {
+          throw new Error("logger exploded");
+        },
+      } as unknown as Logger,
+      serialize: () => ({ contents: JSON.stringify({ ok: true }), count: 1 }),
+      onPersistFailed: () => {
+        throw new Error("failure callback exploded");
+      },
+    });
+
+    await expect(store.save()).resolves.toBeUndefined();
+
+    await rm(obstruction);
+    await store.save();
+    expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ ok: true });
+  });
+
   it("recovers from the backup when the primary is corrupt", async () => {
     const filePath = join(dir, "store.json");
     const recording = createRecordingLogger();

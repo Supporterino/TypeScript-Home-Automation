@@ -129,7 +129,7 @@ export interface JsonFileStoreOptions {
   /** Called after a successful write with the serialized snapshot's count. */
   onPersisted: (count: number) => void;
 
-  /** Called when a write fails; the failure never rejects {@link JsonFileStore.save}. */
+  /** Called when a write fails; it may throw without rejecting {@link JsonFileStore.save}. */
   onPersistFailed: (err: unknown) => void;
 
   /**
@@ -235,7 +235,21 @@ export class JsonFileStore {
       await writeJsonAtomically(this.filePath, contents, this.logger, this.label);
       this.onPersisted(count);
     } catch (err) {
+      this.reportFailure(err);
+    }
+  }
+
+  /** Report a failed write without letting a throwing callback or logger reject the save. */
+  private reportFailure(err: unknown): void {
+    try {
       this.onPersistFailed(err);
+    } catch (callbackErr) {
+      // A throwing failure callback must not wedge the save chain; the log is best-effort.
+      try {
+        this.logger.error({ err: callbackErr }, `Failed to report ${this.label} persist failure`);
+      } catch {
+        // Logging itself failed; there is nowhere left to report to.
+      }
     }
   }
 
