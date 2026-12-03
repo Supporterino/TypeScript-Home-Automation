@@ -98,6 +98,17 @@ The system MUST handle authentication for the web UI:
 - **Token configured**: Redirect to login page; verify via session cookie (`session=<token>`) or `Authorization: Bearer <token>` header
 - The auth check MUST be inline in the route handler (not via `app.use()`) to avoid matching health probes and other routes
 
+#### Scenario: No token means direct access
+
+- **WHEN** `HTTP_TOKEN` is empty
+- **THEN** the dashboard is reachable without a login
+
+#### Scenario: A token gates the dashboard
+
+- **WHEN** a token is configured and a request is unauthenticated
+- **THEN** the request redirects to the login page, while a valid session
+  cookie or bearer header is verified inline in the route handler
+
 ### Requirement: Routes
 
 The system MUST serve these web UI routes:
@@ -174,6 +185,12 @@ The `loginShell()` function MUST render a login page with:
 - A password/token input field
 - An error message display (when login fails with invalid token)
 - Submits via POST to `{path}/login`
+
+#### Scenario: The login page collects a token
+
+- **WHEN** the login page is rendered
+- **THEN** it shows a password or token input and an error area for an invalid
+  token, and submits via POST to the configured login path
 
 ### Requirement: PWA Support
 

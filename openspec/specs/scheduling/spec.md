@@ -37,6 +37,16 @@ The `id` parameter MUST be unique and is typically formatted as `"<automationNam
 
 This is used during automation shutdown (`stopAll()` passes `"<automationName>:"`).
 
+#### Scenario: A single job is removed
+
+- **WHEN** `remove(id)` is called
+- **THEN** the job is stopped and removed from the internal map
+
+#### Scenario: A prefix removes a group of jobs
+
+- **WHEN** `removeByPrefix(prefix)` is called
+- **THEN** every matching job is stopped and removed, and the count is logged
+
 ### Requirement: Bulk Stop
 
 `stopAll()` MUST:
@@ -44,11 +54,23 @@ This is used during automation shutdown (`stopAll()` passes `"<automationName>:"
 - Clear the internal map
 - Log the total count of stopped jobs
 
+#### Scenario: All jobs are stopped
+
+- **WHEN** `stopAll()` is called
+- **THEN** every job is stopped, the map is cleared, and the total count is
+  logged
+
 ### Requirement: Timezone
 
 The system MUST read the `TZ` environment variable at construction time. If unset, jobs use the system's default timezone.
 
 The system MUST log the effective timezone on initialization with current system time and local hour for debugging.
+
+#### Scenario: The effective timezone is resolved and logged
+
+- **WHEN** the scheduler is constructed
+- **THEN** it reads `TZ` and falls back to the system default, logging the
+  effective timezone with the current system time and local hour
 
 ### Requirement: Error Handling
 

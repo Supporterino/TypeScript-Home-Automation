@@ -138,9 +138,21 @@ A value that does not match any recognized token MUST NOT throw an uncaught erro
 
 The system MUST call `process.exit(1)` and print formatted Zod errors when validation fails.
 
+#### Scenario: Invalid configuration exits with formatted errors
+
+- **WHEN** the environment fails schema validation
+- **THEN** the formatted Zod errors are printed and the process exits with
+  status 1
+
 ### Requirement: Services Passthrough
 
 The `services` field MUST be an open record (`z.record(z.string(), z.unknown())`). Services read their own slice of this record. This allows adding new service configurations without modifying the config schema.
+
+#### Scenario: A new service key needs no schema change
+
+- **WHEN** a service-specific key is present under `services`
+- **THEN** it is preserved as an open record so the service can read its own
+  slice without modifying the config schema
 
 ### Requirement: State Flush Interval Setting
 

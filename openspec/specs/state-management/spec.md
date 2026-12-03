@@ -28,6 +28,13 @@ The system MUST provide a `StateManager` class with:
 
 **`keys(): string[]`** — Returns all stored keys
 
+#### Scenario: Values are stored and read back
+
+- **WHEN** `get`, `set`, `delete`, `has`, or `keys` is used
+- **THEN** values are stored and returned with the documented defaults,
+  `delete` reports whether the key existed, and listeners fire only on an
+  actual change
+
 ### Requirement: Change Listeners
 
 **`onChange<T>(key, handler)`**
@@ -45,11 +52,24 @@ The system MUST provide a `StateManager` class with:
 **`offAnyChange(handler)`**
 - Remove a global listener
 
+#### Scenario: Listeners can be added and removed
+
+- **WHEN** more than 10 listeners are registered on one key
+- **THEN** a potential-leak warning is logged, `offChange` removes a specific
+  listener and cleans up an empty set, and the global listeners can be added
+  and removed
+
 ### Requirement: Listener Notification
 
 Listeners MUST fire synchronously during the same event loop tick as `set()` / `delete()`. This enables state-triggered automations to react immediately.
 
 The system MUST catch errors from individual listeners and log them — one failing listener MUST NOT prevent other listeners from firing.
+
+#### Scenario: Notification is synchronous and isolated
+
+- **WHEN** `set()` or `delete()` changes a value
+- **THEN** listeners fire synchronously in the same tick, and a throwing
+  listener is logged without preventing the others
 
 ### Requirement: Equality Check
 
@@ -57,6 +77,12 @@ The system MUST compare values before notifying listeners:
 - Strict equality (`===`) for primitives
 - `JSON.stringify` comparison for objects
 - Returns `false` on comparison errors (graceful degradation)
+
+#### Scenario: Comparison decides whether to notify
+
+- **WHEN** values are compared before notifying
+- **THEN** primitives use `===` and objects use `JSON.stringify`, and a
+  comparison error is treated as not equal
 
 ### Requirement: Persistence
 
@@ -212,6 +238,12 @@ storage can shorten it, trading durability against write frequency. A value of
 State keys SHOULD use `snake_case`. Keys prefixed with a colon-scoped namespace are recommended for multi-automation state:
 - `"night_mode"` — global state
 - `"motion-light:lights_on"` — scoped state
+
+#### Scenario: Keys follow the recommended shape
+
+- **WHEN** a state key is authored
+- **THEN** `snake_case` is recommended, with a colon-scoped namespace for
+  multi-automation state such as `motion-light:lights_on`
 
 ### Requirement: Write Attribution
 

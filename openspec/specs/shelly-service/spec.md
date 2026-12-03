@@ -384,6 +384,17 @@ Before using the parsed response body, the system MUST validate that it has the 
 - HTTP failure → throw `Error`: `Shelly RPC {method} failed for "{name}" ({host}): HTTP {status}`
 - All operational errors are logged via the child logger
 
+#### Scenario: Unregistered devices fail descriptively
+
+- **WHEN** an unregistered device is addressed
+- **THEN** it throws the documented not-registered error naming the device
+
+#### Scenario: RPC failures carry the device and host
+
+- **WHEN** an RPC call fails
+- **THEN** it throws an `Error` carrying the method, device name, host, and
+  HTTP status, and the failure is logged
+
 ### Requirement: Types
 
 The service uses typed response interfaces from `src/types/shelly.ts`:

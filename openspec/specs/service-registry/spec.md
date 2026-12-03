@@ -13,7 +13,15 @@ A type-safe key-value registry for optional services, with three retrieval style
 - Replace any previously registered service with the same key
 - Log a debug message
 
+#### Scenario: Registration stores and replaces
+
+- **WHEN** `register(key, service)` is called
+- **THEN** the service is stored in the map, replacing any previous value for
+  that key, and a debug message is logged
+
 ### Requirement: Retrieval — Three Styles
+
+The registry MUST offer three retrieval styles so a caller can choose between nullable, asserted, and callback access.
 
 #### 1. `get<T>(key): T | null`
 
@@ -45,6 +53,12 @@ await this.services.use<ShellyService>("shelly", (s) => s.turnOff("tv_plug"));
 
 - `has(key): boolean` — Returns whether a service is registered
 - `keys(): string[]` — Returns all registered service keys
+
+#### Scenario: Presence and keys are readable
+
+- **WHEN** `has(key)` or `keys()` is called
+- **THEN** it reports whether the key is registered or returns every
+  registered key
 
 ### Requirement: ServicePlugin Lifecycle
 
@@ -129,6 +143,12 @@ Calls `registerRoutes` on every plugin that defines it.
 
 The engine MUST call `setLogger(logger)` on the registry after construction, providing a `{ service: "services" }` scoped child logger.
 
+#### Scenario: The registry logs under its own scope
+
+- **WHEN** the engine constructs the registry
+- **THEN** it calls `setLogger()` with a `{ service: "services" }` child
+  logger
+
 ### Requirement: Well-Known Keys
 
 The system recognizes these conventional service keys:
@@ -140,3 +160,10 @@ The system recognizes these conventional service keys:
 - `"metrics"` — `PrometheusMetricsService`
 
 Custom keys are fully supported. Any string key not in the well-known set is treated identically.
+
+#### Scenario: Conventional keys are ordinary keys
+
+- **WHEN** a service is registered under `notifications`, `weather`, `shelly`,
+  `nanoleaf`, `homekit`, or `metrics`
+- **THEN** it is retrievable by that key, and any other string key is treated
+  identically

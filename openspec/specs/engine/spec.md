@@ -261,6 +261,13 @@ registration point.
 
 The system MUST merge `options.config` on top of environment-derived config, with deep merge for `options.config.mqtt`.
 
+#### Scenario: Options override environment config
+
+- **WHEN** `createEngine()` is called with `options.config`
+- **THEN** it is merged over the environment-derived config, with
+  `options.config.mqtt` merged deeply so unspecified MQTT fields keep their
+  environment values
+
 ### Requirement: Logger Creation
 
 The system MUST create a default logger when no `options.logger` is provided:

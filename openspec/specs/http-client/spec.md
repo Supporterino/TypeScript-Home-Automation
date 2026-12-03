@@ -33,6 +33,13 @@ A typed wrapper around the global `fetch` API with structured pino logging, auto
   }
   ```
 
+#### Scenario: A request applies its options
+
+- **WHEN** `request()` is called
+- **THEN** it applies the method, headers, body, timeout, retries, abort
+  signal, and sensitive-parameter list, and resolves an `HttpResponse` with
+  `ok`, `status`, `data`, and `headers`
+
 ### Requirement: Convenience Methods
 
 The system MUST provide shorthand methods:
@@ -41,6 +48,11 @@ The system MUST provide shorthand methods:
 - `put(url, body?, options?)` — `method: "PUT"`
 - `patch<T>(url, body?, options?)` — `method: "PATCH"`
 - `del<T>(url, options?)` — `method: "DELETE"`
+
+#### Scenario: Shorthands select the HTTP method
+
+- **WHEN** `get`, `post`, `put`, `patch`, or `del` is called
+- **THEN** the matching HTTP method is used and a supplied body is serialized
 
 ### Requirement: Retry Behavior
 
@@ -72,6 +84,12 @@ The system MUST implement exponential backoff retries with the following classif
 
 The system MUST support request timeout via `AbortController`. If `timeout` is set, the request is aborted after the specified milliseconds. A timeout counts as a network failure subject to retry logic.
 
+#### Scenario: A timeout aborts the request
+
+- **WHEN** `timeout` is set and the request exceeds it
+- **THEN** the request is aborted through `AbortController` and counted as a
+  network failure for retry purposes
+
 ### Requirement: Logging
 
 Every request MUST log:
@@ -102,3 +120,9 @@ The system MUST:
 ### Requirement: Shared Instance
 
 The engine creates a single shared `HttpClient` instance with a `{ service: "http" }` scoped child logger. All services receive this shared instance via their factory function or constructor.
+
+#### Scenario: Services share one client
+
+- **WHEN** the engine constructs its services
+- **THEN** it creates a single `HttpClient` with a `{ service: "http" }` child
+  logger and passes that instance to each service

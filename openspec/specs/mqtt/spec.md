@@ -19,6 +19,18 @@ The system MUST support:
 
 The `connect()` method MUST return a `Promise<void>` that resolves on initial connection or rejects on connection error before the first connect.
 
+#### Scenario: Connect uses the configured broker settings
+
+- **WHEN** `connect()` runs
+- **THEN** it connects with the configured host and port, optional
+  credentials, a generated client id, `clean: true`, a 5-second reconnect
+  delay, and a 10-second timeout, resolving on the first connect
+
+#### Scenario: A pre-connect error rejects
+
+- **WHEN** the client errors before the first successful connection
+- **THEN** the `connect()` promise rejects
+
 ### Requirement: Connection State
 
 The system MUST expose `isConnected: boolean` reflecting current connection state.
@@ -57,6 +69,13 @@ The system MUST use an optimized two-tier dispatch strategy:
 
 JSON parsing MUST be deferred until at least one handler matches the topic. Messages with no matching handlers are silently dropped without parsing.
 
+#### Scenario: Parsing is deferred until a handler matches
+
+- **WHEN** a message arrives
+- **THEN** exact topics are looked up in the handler map, wildcard patterns
+  are scanned next, and the payload is JSON-parsed only if at least one
+  handler matches; otherwise it is dropped unparsed
+
 ### Requirement: Subscribe / Unsubscribe
 
 `subscribe(topic, handler)` MUST:
@@ -70,6 +89,18 @@ JSON parsing MUST be deferred until at least one handler matches the topic. Mess
 - Remove the specific handler from the index
 - Decrement the reference count
 - Unsubscribe from the broker only when the reference count reaches zero
+
+#### Scenario: Subscribe indexes the handler and forwards the topic
+
+- **WHEN** `subscribe(topic, handler)` is called
+- **THEN** the handler is indexed as exact or wildcard, the reference count
+  increments, and the broker subscription is forwarded when connected and on
+  reconnect
+
+#### Scenario: The broker subscription is removed at the last handler
+
+- **WHEN** `unsubscribe(topic, handler)` removes the final handler
+- **THEN** the broker subscription is removed only then
 
 ### Requirement: Publish
 
@@ -85,12 +116,29 @@ JSON parsing MUST be deferred until at least one handler matches the topic. Mess
 `deviceTopic(friendlyName)` MUST:
 - Return `{zigbee2mqttPrefix}/{friendlyName}` without `/set`
 
+#### Scenario: Publish serializes and respects connection state
+
+- **WHEN** `publish(topic, payload)` is called while connected
+- **THEN** the payload is JSON-stringified and published with success or
+  failure logged; when disconnected it logs an error and does nothing
+
+#### Scenario: Device helpers build the Zigbee topic
+
+- **WHEN** `publishToDevice(name, payload)` or `deviceTopic(name)` is called
+- **THEN** they use `{prefix}/{name}/set` and `{prefix}/{name}` respectively
+
 ### Requirement: Disconnect
 
 `disconnect()` MUST:
 - Call `client.endAsync()`
 - Set `client = null` and `connected = false`
 - No-op if already disconnected
+
+#### Scenario: Disconnect tears the client down once
+
+- **WHEN** `disconnect()` is called
+- **THEN** `client.endAsync()` runs and the client is cleared and marked
+  disconnected; calling it again is a no-op
 
 ### Requirement: Wildcard Matching
 
@@ -103,6 +151,18 @@ Pattern matching MUST follow MQTT wildcard rules:
 - `+` matches exactly one topic level
 - `#` matches any number of remaining levels (must be the last character)
 
+#### Scenario: Wildcards follow MQTT rules
+
+- **WHEN** a topic is matched against a pattern
+- **THEN** `+` matches exactly one level and `#` matches the remaining levels
+  and must be last, using the custom matcher rather than the library's
+
 ### Requirement: Error Handling
 
 The system MUST catch errors from message handlers and log them without affecting other handlers or the MQTT connection.
+
+#### Scenario: A throwing handler is contained
+
+- **WHEN** a message handler throws
+- **THEN** the error is logged and other handlers and the connection are
+  unaffected

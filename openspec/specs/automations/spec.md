@@ -33,6 +33,17 @@ The system MUST provide an abstract `Automation` class with:
 - `protected require<T>(key: string): T` — Non-null service retrieval (validated at startup)
 - `protected async notify(options: NotificationOptions): Promise<void>` — Push notification (no-ops if service absent)
 
+#### Scenario: A subclass provides the required members
+
+- **WHEN** an automation declares `name`, `triggers`, and `execute()`
+- **THEN** the base class accepts it and the manager can register and run it
+
+#### Scenario: Injected dependencies are available after injection
+
+- **WHEN** `_inject()` has run
+- **THEN** the automation can reach `mqtt`, `http`, `state`, `logger`, `config`,
+  `services`, and `deviceRegistry`
+
 ### Requirement: Trigger Types
 
 The system MUST support 7 trigger types:
@@ -93,6 +104,13 @@ The `execute()` method receives a discriminated union based on trigger type:
 | `device_joined` | `type`, `device: ZigbeeDevice` |
 | `device_left` | `type`, `device: ZigbeeDevice` |
 
+#### Scenario: The context matches the trigger type
+
+- **WHEN** a trigger fires and `execute()` is called
+- **THEN** the context is a discriminated union carrying the fields for that
+  trigger type, such as `topic` and `payload` for `mqtt`, `firedAt` for `cron`,
+  and `newValue`/`oldValue` for `state`
+
 ### Requirement: Dependency Injection
 
 The system MUST inject dependencies via `Automation._inject(context: AutomationContext)` before calling `onStart()`. The `AutomationContext` includes:
@@ -100,9 +118,27 @@ The system MUST inject dependencies via `Automation._inject(context: AutomationC
 - `deviceRegistry` (`null` when disabled)
 - `services` (shared ServiceRegistry)
 
+#### Scenario: Dependencies are injected before onStart
+
+- **WHEN** an automation is registered
+- **THEN** `_inject()` receives the shared context (`mqtt`, `http`, `state`,
+  `logger`, `config`, `services`) and `deviceRegistry` (null when disabled)
+  before `onStart()` is called
+
 ### Requirement: Required Services Validation
 
 If an automation declares `requiredServices`, the system MUST validate at registration time that every listed key exists in the `ServiceRegistry`. Missing services cause a thrown `Error` with a descriptive message listing the automation name and missing key. This validation happens BEFORE `onStart()` is called.
+
+#### Scenario: A missing required service fails registration
+
+- **WHEN** an automation declares `requiredServices` and a key is not registered
+- **THEN** registration throws an `Error` naming the automation and the missing
+  key before `onStart()` runs
+
+#### Scenario: Present required services pass validation
+
+- **WHEN** every declared service key exists in the registry
+- **THEN** registration proceeds to trigger wiring and `onStart()`
 
 ### Requirement: Automation Manager
 
@@ -163,9 +199,22 @@ The system MUST expose these query methods for the debug API:
 
 The system MUST catch errors from `execute()` and log them via the automation's child logger. Errors from one trigger execution MUST NOT affect other triggers or automations.
 
+#### Scenario: A failing execution is contained
+
+- **WHEN** an automation's `execute()` throws or rejects
+- **THEN** the error is logged through that automation's child logger and other
+  triggers and automations continue to run
+
 ### Requirement: Disabled Service Warnings
 
 When a trigger references a disabled service (e.g., webhook trigger with `HTTP_PORT=0`, device_state trigger with `DEVICE_REGISTRY_ENABLED=false`), the system MUST log a warning and skip the trigger registration. The automation still registers; only the unsupported trigger is ignored.
+
+#### Scenario: An unsupported trigger is skipped with a warning
+
+- **WHEN** a trigger needs a disabled service, such as a webhook trigger with
+  `HTTP_PORT=0` or a device trigger with `DEVICE_REGISTRY_ENABLED=false`
+- **THEN** a warning is logged, that trigger is not registered, and the
+  automation still registers
 
 ### Requirement: Automation Source Path Retention
 

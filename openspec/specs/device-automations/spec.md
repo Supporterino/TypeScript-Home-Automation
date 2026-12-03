@@ -31,6 +31,17 @@ Abstract base classes that simplify writing automations for specific physical de
 
 The `execute()` method MUST parse `AqaraRemoteSwitchH1Payload.action` and dispatch to the corresponding handler. Unknown actions are logged as warnings.
 
+#### Scenario: A known action dispatches to its handler
+
+- **WHEN** the action topic receives a known `AqaraRemoteSwitchH1Payload.action`
+  such as `single_left`
+- **THEN** `execute()` dispatches to the matching handler, here `onSingleLeft()`
+
+#### Scenario: An unknown action is only warned about
+
+- **WHEN** the payload carries an action the base class does not recognise
+- **THEN** a warning is logged and no handler runs or throws
+
 ### Requirement: IKEA STYRBAR Remote
 
 `IkeaStyrbarAutomation` MUST extend `Automation` and provide:
@@ -53,6 +64,13 @@ The `execute()` method MUST parse `AqaraRemoteSwitchH1Payload.action` and dispat
 | `onArrowRightHold()` | `action: "arrow_right_hold"` |
 | `onArrowRightRelease()` | `action: "arrow_right_release"` |
 
+#### Scenario: STYRBAR actions dispatch to their handlers
+
+- **WHEN** the action topic receives `on`, `brightness_move_up`, or another
+  declared `IkeaStyrbarPayload.action`
+- **THEN** `execute()` calls the corresponding handler, such as `onOn()` or
+  `onBrightnessMoveUp()`
+
 ### Requirement: IKEA RODRET Dimmer
 
 `IkeaRodretAutomation` MUST extend `Automation` and provide:
@@ -69,6 +87,13 @@ The `execute()` method MUST parse `AqaraRemoteSwitchH1Payload.action` and dispat
 | `onBrightnessMoveDown()` | `action: "brightness_move_down"` |
 | `onBrightnessStop()` | `action: "brightness_stop"` |
 
+#### Scenario: RODRET actions dispatch to their handlers
+
+- **WHEN** the action topic receives `on`, `off`, or a brightness action from
+  `IkeaRodretPayload`
+- **THEN** `execute()` calls the corresponding handler, such as `onOn()` or
+  `onBrightnessStop()`
+
 ### Requirement: Common Patterns
 
 All three base classes MUST:
@@ -77,7 +102,15 @@ All three base classes MUST:
 - Handle unknown actions by logging a warning (don't throw)
 - Expose all handlers as `protected async` methods (allowing subclasses to await on device operations)
 
+#### Scenario: Triggers are computed on access
+
+- **WHEN** a base class's `triggers` getter is read
+- **THEN** the trigger list is computed at access time, handlers default to
+  no-ops, and unknown actions are warned about rather than thrown
+
 ### Requirement: Usage Pattern
+
+A user MUST be able to extend a device base class by implementing `name` and overriding only the action handlers it needs.
 
 ```ts
 export default class MyRemote extends AqaraH1Automation {
@@ -92,3 +125,10 @@ export default class MyRemote extends AqaraH1Automation {
   }
 }
 ```
+
+#### Scenario: A subclass overrides only the handlers it needs
+
+- **WHEN** a subclass extends a device base class and overrides one action
+  handler
+- **THEN** the base supplies the device's MQTT trigger and calls the override,
+  leaving every other handler as a no-op

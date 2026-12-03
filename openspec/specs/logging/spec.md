@@ -65,6 +65,13 @@ The system MUST create child loggers for every component with a scoped binding:
 
 Custom services receive `{ service: "<key>" }` child loggers.
 
+#### Scenario: Every component logs under its binding
+
+- **WHEN** a component or automation is constructed
+- **THEN** it receives a child logger with its scoped binding, such as
+  `{ service: "mqtt" }` or `{ automation: "name" }`, and custom services get
+  `{ service: "<key>" }`
+
 ### Requirement: LogBuffer
 
 The system MUST maintain a `LogBuffer` — a circular ring buffer of 2500 log entries.
@@ -169,3 +176,9 @@ logger.warn({ dir }, "No automation files found");
 ```
 
 Errors MUST be logged with the `err` key for pino error serialization.
+
+#### Scenario: Context is structured and errors use err
+
+- **WHEN** a message is logged
+- **THEN** structured context is passed as the first argument and errors use
+  the `err` key so pino serializes them

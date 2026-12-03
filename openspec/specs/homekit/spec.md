@@ -605,6 +605,18 @@ For each Zigbee device, the accessory factory MUST:
 
 5. **Skip unsupported devices** — If a device has no recognized capability, skip with a debug log
 
+#### Scenario: A supported device becomes an accessory
+
+- **WHEN** a Zigbee device is bridged
+- **THEN** the factory detects its `exposes`, creates the matching HAP
+  service, derives a stable UUID from the IEEE address, and wires state
+  updates and write-back
+
+#### Scenario: An unsupported device is skipped
+
+- **WHEN** a device has no recognised capability
+- **THEN** no accessory is created and the omission is logged at debug
+
 ### Requirement: Dynamic Device Management
 
 When a device becomes available an accessory MUST be bridged for it, before or
@@ -671,13 +683,36 @@ accessory MUST be removed only when the device is hidden or its entry is pruned.
 
 `GET /api/homekit/status` MUST return this status (protected by `/api/*` auth middleware).
 
+#### Scenario: Status reports the bridge
+
+- **WHEN** `getStatus()` is called
+- **THEN** it returns the running flag, bridge name, port, username, persist
+  path, accessory count, and bind
+
+#### Scenario: The status endpoint is authenticated
+
+- **WHEN** `GET /api/homekit/status` is called
+- **THEN** it returns the same status under the `/api/*` auth middleware
+
 ### Requirement: Crypto Polyfill
 
 The system MUST load a crypto polyfill for Bun compatibility before importing `hap-nodejs`, because Bun does not support the `chacha20-poly1305` cipher used by HAP.
 
+#### Scenario: The polyfill loads before hap-nodejs
+
+- **WHEN** the service loads `hap-nodejs` under Bun
+- **THEN** the crypto polyfill is loaded first so HAP's
+  `chacha20-poly1305` usage works
+
 ### Requirement: Color Conversion
 
 The factory MUST convert CIE xy color space (used by HomeKit) to hue/saturation (used by Zigbee2MQTT) and vice versa, enabling color light control through the Home app.
+
+#### Scenario: Colour survives both directions
+
+- **WHEN** HomeKit writes a colour or the device reports one
+- **THEN** CIE xy is converted to hue/saturation for Zigbee2MQTT and back, so
+  the colour light is controllable from the Home app
 
 ### Requirement: Accessory Identity Persistence
 

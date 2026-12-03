@@ -14,6 +14,17 @@ A `Bun.serve()`-backed HTTP server built on the Hono web framework. Provides hea
 
 The system MUST be creatable with `HTTP_PORT=0` — in this case, no server is started and the engine logs an info message.
 
+#### Scenario: The server starts and stops
+
+- **WHEN** `start()` is called with a non-zero port
+- **THEN** it listens on the configured port, and `stop()` shuts it down
+  immediately with `server.stop(true)`
+
+#### Scenario: Port zero starts no server
+
+- **WHEN** `HTTP_PORT=0`
+- **THEN** no server starts and an info message is logged
+
 ### Requirement: Endpoints
 
 The system MUST serve the endpoint inventory below. Health probes and webhook
@@ -588,9 +599,20 @@ value.
 
 The system MUST call `registerRoutes(app)` on every `ServicePlugin` before the server starts listening, allowing plugins to mount custom API routes.
 
+#### Scenario: Routes mount before listening
+
+- **WHEN** the server starts with registered service plugins
+- **THEN** `registerRoutes(app)` is called on each before the server begins
+  listening
+
 ### Requirement: Authentication Warning
 
 The system MUST log a warning at startup when `HTTP_TOKEN` is empty, reminding the operator to secure the API.
+
+#### Scenario: An empty token is called out
+
+- **WHEN** the server starts with an empty `HTTP_TOKEN`
+- **THEN** it logs a warning reminding the operator to secure the API
 
 ### Requirement: Internal API
 

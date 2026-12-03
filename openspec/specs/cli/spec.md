@@ -28,6 +28,17 @@ The CLI MUST:
 - Set file permissions to `0o600` (owner-only, since tokens are stored in plaintext)
 - Support `ENOENT` gracefully (create default)
 
+#### Scenario: The default target is created on first run
+
+- **WHEN** the CLI runs with no config file present
+- **THEN** it creates `~/.config/ts-ha/config.json` with a `local` target
+  (`localhost:8080`, no token) and a missing file is handled without error
+
+#### Scenario: Stored tokens are owner-only
+
+- **WHEN** the config file is written
+- **THEN** its permissions are `0o600` because tokens are stored in plaintext
+
 ### Requirement: Engine Communication
 
 The CLI MUST communicate with engine instances via HTTP to the configured target's host/port. All API requests include `Authorization: Bearer <token>` when a token is configured.
@@ -314,6 +325,13 @@ The CLI MUST:
 - Show HTTP error responses from the engine
 - Exit with non-zero code on failures
 - Never print stack traces by default
+
+#### Scenario: Failures are reported without stack traces
+
+- **WHEN** the target host is unreachable, authentication fails, or the engine
+  returns an HTTP error
+- **THEN** the CLI reports a clear error with the engine's response and exits
+  non-zero, without printing a stack trace by default
 
 ### Requirement: Run Command
 
