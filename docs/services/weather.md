@@ -121,7 +121,14 @@ unaffected.
 | `sunrise` | `Date \| undefined` | Sunrise time |
 | `sunset` | `Date \| undefined` | Sunset time |
 
-> **Caching:** Both built-in services cache API responses for 5 minutes to reduce network traffic and stay within rate limits. The cache is keyed by the resolved coordinates, so a per-call `location` override is never served another location's cached response. Repeated calls for the same coordinates within that window return the cached result.
+> **Caching:** Both built-in services delegate response caching to the shared internal
+> `CachedJsonClient` in `@ts-ha/core`, which keeps entries for 5 minutes. Open-Meteo
+> entries are keyed by the resolved coordinates and the forecast horizon
+> (`forecastDays`), so current conditions and a multi-day forecast are cached
+> separately; OpenWeatherMap entries are keyed by the resolved coordinates, since one
+> One Call response serves both. A per-call `location` override is never served another
+> location's cached response, repeated calls inside the window return the cached result,
+> and a provider error is thrown rather than cached.
 
 ---
 

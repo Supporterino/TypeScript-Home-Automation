@@ -48,7 +48,7 @@ into subfolders by responsibility:
 |---|---|
 | `packages/core/src/` (flat) | `engine.ts`, `automation.ts`, `automation-manager.ts` — the glue layer |
 | `packages/core/src/mqtt/` | `mqtt-service.ts`, `mqtt-utils.ts` |
-| `packages/core/src/http/` | `http-server.ts`, `http-client.ts` |
+| `packages/core/src/http/` | `cached-json-client.ts`, `http-server.ts`, `http-client.ts` |
 | `packages/core/src/scheduling/` | `cron-scheduler.ts` |
 | `packages/core/src/state/` | `state-manager.ts` |
 | `packages/core/src/logging/` | `log-buffer.ts` |
