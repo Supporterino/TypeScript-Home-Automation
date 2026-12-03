@@ -1,0 +1,21 @@
+{
+  "changeId": "migrate-device-registry-persistence",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "5de936e9e566cf32d8c30dc38fccefbf9a0beaa8",
+  "hash": "4f713615e4eb166f6d0255b88841beb794dde889b43213193131fa57a44820f3",
+  "approvedAt": "2026-12-03T10:56:21.952Z",
+  "history": [
+    {
+      "hash": "5bd3293aaf9fbb6fc225c18b2a4f05b3dab84630b1d532a5263af6228ab95073",
+      "specCommit": "ce992729bf55f493f9d3d003fbeefb1549b2b746",
+      "at": "2026-12-03T10:17:12.511Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "a0600a5764366c0a6bb38fb7399b71604b4fdc1e5acf9e0faa38b0523ca6e730",
+      "specCommit": "dbbc04df0a158a3a90fd282e27fb9af250892925",
+      "at": "2026-12-03T10:41:01.528Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
