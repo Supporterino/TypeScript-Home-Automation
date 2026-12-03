@@ -10,13 +10,11 @@
  * therefore the identifiers — stable across a cold start with no live enumeration,
  * and reusing the persisted UUID freezes identity even if seed derivation changes.
  */
-import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
 import type { Capability, CapabilityValueType } from "@ts-ha/shared";
 import type { Logger } from "pino";
 import type { DeviceSourceStatus } from "../device-sources/aggregate.js";
 import type { DeviceDescriptor } from "../device-sources/device-source.js";
-import { readJsonWithBackup, writeJsonAtomically } from "../state/json-persistence.js";
+import { JsonFileStore } from "../state/json-persistence.js";
 
 /** File name of the accessory catalog inside the bridge's `persistPath`. */
 export const ACCESSORY_CATALOG_FILE_NAME = "accessory-catalog.json";
@@ -124,11 +122,8 @@ export class HomekitAccessoryCatalog {
 
   private readonly debounceMs: number;
 
-  /** Pending coalesced-save timer, or `null` when no save is scheduled. */
-  private flushTimer: ReturnType<typeof setTimeout> | null = null;
-
-  /** Chains every write so overlapping calls never race on the same file. */
-  private saveChain: Promise<void> = Promise.resolve();
+  /** Shared JSON-file persistence: timer, save chain, atomic write, and log lines. */
+  private readonly persistence: JsonFileStore;
 
   constructor(
     private readonly logger: Logger,
@@ -136,6 +131,30 @@ export class HomekitAccessoryCatalog {
     options: HomekitAccessoryCatalogOptions = {},
   ) {
     this.debounceMs = options.debounceMs ?? DEFAULT_DEBOUNCE_MS;
+    this.persistence = new JsonFileStore({
+      logger: this.logger,
+      filePath: this.filePath,
+      label: "HomeKit accessory catalog",
+      flushIntervalMs: this.debounceMs,
+      serialize: () => ({
+        contents: JSON.stringify({ version: CATALOG_VERSION, entries: this.entries() }, null, 2),
+        count: this.byQualifiedId.size,
+      }),
+      restore: (parsed, file) => this.restore(parsed, file),
+      onPersisted: () => {
+        this.persistedLastSeenAt.clear();
+        for (const entry of this.byQualifiedId.values()) {
+          this.persistedLastSeenAt.set(entry.qualifiedId, entry.lastSeenAt);
+        }
+        this.logger.debug(
+          { entries: this.byQualifiedId.size, file: this.filePath },
+          "HomeKit accessory catalog persisted",
+        );
+      },
+      onPersistFailed: (err) => {
+        this.logger.error({ err, file: this.filePath }, "Failed to persist the accessory catalog");
+      },
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -148,12 +167,7 @@ export class HomekitAccessoryCatalog {
    * to the backup and then to an empty catalog.
    */
   async load(): Promise<void> {
-    await readJsonWithBackup(
-      this.filePath,
-      this.logger,
-      "HomeKit accessory catalog",
-      (parsed, file) => this.restore(parsed, file),
-    );
+    await this.persistence.load();
   }
 
   /**
@@ -161,14 +175,7 @@ export class HomekitAccessoryCatalog {
    * burst of device changes produces one write.
    */
   save(): void {
-    if (this.flushTimer) return;
-    this.flushTimer = setTimeout(() => {
-      this.flushTimer = null;
-      void this.write();
-    }, this.debounceMs);
-    // A pending write must never keep the process alive on its own; the bridge's
-    // shutdown path calls `flush()` explicitly.
-    this.flushTimer.unref?.();
+    this.persistence.scheduleSave();
   }
 
   /**
@@ -176,11 +183,7 @@ export class HomekitAccessoryCatalog {
    * changes inside the current debounce window are not lost.
    */
   async flush(): Promise<void> {
-    if (this.flushTimer) {
-      clearTimeout(this.flushTimer);
-      this.flushTimer = null;
-    }
-    await this.write();
+    await this.persistence.flush();
   }
 
   // ---------------------------------------------------------------------------
@@ -383,38 +386,6 @@ export class HomekitAccessoryCatalog {
       return;
     }
     this.save();
-  }
-
-  private write(): Promise<void> {
-    const next = this.saveChain.then(() => this.performWrite());
-    this.saveChain = next;
-    return next;
-  }
-
-  /** Serialize and atomically write the catalog; a failure is logged, never thrown. */
-  private async performWrite(): Promise<void> {
-    try {
-      const contents = JSON.stringify(
-        { version: CATALOG_VERSION, entries: this.entries() },
-        null,
-        2,
-      );
-
-      await mkdir(dirname(this.filePath), { recursive: true });
-      await writeJsonAtomically(this.filePath, contents, this.logger, "HomeKit accessory catalog");
-
-      this.persistedLastSeenAt.clear();
-      for (const entry of this.byQualifiedId.values()) {
-        this.persistedLastSeenAt.set(entry.qualifiedId, entry.lastSeenAt);
-      }
-
-      this.logger.debug(
-        { entries: this.byQualifiedId.size, file: this.filePath },
-        "HomeKit accessory catalog persisted",
-      );
-    } catch (err) {
-      this.logger.error({ err, file: this.filePath }, "Failed to persist the accessory catalog");
-    }
   }
 }
 
