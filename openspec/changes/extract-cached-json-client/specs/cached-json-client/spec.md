@@ -24,9 +24,10 @@ and a provider label.
 
 ### Requirement: String-Keyed TTL Cache
 
-The client MUST store each successful response under the caller-supplied string key
-and MUST serve a cached entry only while less than the configured TTL has elapsed since
-the entry was stored. The default TTL MUST be 5 minutes. A cache hit MUST NOT issue an
+The client MUST store each response with an `ok` status — independent of whether the
+provider later accepts the body's shape — under the caller-supplied string key and MUST
+serve a cached entry only while less than the configured TTL has elapsed since the entry
+was stored. The default TTL MUST be 5 minutes. A cache hit MUST NOT issue an
 HTTP request. A stale entry MUST trigger a refetch and MUST be replaced on success. A
 non-`ok` response MUST NOT be cached.
 
@@ -75,8 +76,9 @@ the provider label and status.
 
 The client MUST log a cache hit, a cache miss, and a non-`ok` failure at debug or error
 level as appropriate. It MUST NOT log the request URL or any credential. The only
-permitted log fields are the provider label, the HTTP status, and non-sensitive caller
-context such as coordinates.
+permitted log fields are the provider label, the HTTP status, and the optional
+caller-supplied coordinates (`latitude`, `longitude`); no other caller field may be
+accepted or logged.
 
 #### Scenario: A request URL carrying an API key never appears in a log record
 

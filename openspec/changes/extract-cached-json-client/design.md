@@ -15,7 +15,8 @@ The refactor is behaviour-preserving for both providers: constructors
 `OpenMeteoConfig` / `OpenWeatherMapConfig` types stay byte-compatible. Each existing
 case in `packages/core/tests/weather-services.test.ts` (mapping, URL shape, location
 override isolation, `HTTP 500` / `HTTP 401` errors) stays unchanged and must keep
-passing; the change adds new provider-level scenario cases to that same suite (D7).
+passing; the change adds new provider-level scenario cases to that same suite and new
+documentation assertions to `packages/core/tests/weather-services-docs.test.ts` (D7).
 
 ## Goals / Non-Goals
 
@@ -25,7 +26,8 @@ passing; the change adds new provider-level scenario cases to that same suite (D
 - Identical 5-minute TTL, per-location isolation, and error text.
 - No request URL or API key in any log record.
 - A client-level test suite for hits, expiry, key isolation, non-`ok`, and logging, plus
-  the provider-level scenario cases in the weather suite.
+  the provider-level scenario cases in the weather suite and the documentation
+  assertions (D7).
 
 **Non-Goals**
 
@@ -49,7 +51,11 @@ export class CachedJsonClient {
     maxEntries = DEFAULT_MAX_ENTRIES,
   );
 
-  async get<T>(key: string, url: string, logFields?: Record<string, unknown>): Promise<T>;
+  async get<T>(
+    key: string,
+    url: string,
+    logFields?: { latitude?: number; longitude?: number },
+  ): Promise<T>;
 }
 ```
 
@@ -103,9 +109,20 @@ On `!response.ok` the client logs
 `{ provider: providerLabel, status: response.status }` at error level and throws
 `` new Error(`${providerLabel} API error: HTTP ${response.status}`) ``. Provider labels
 are `"Open-Meteo"` and `"OpenWeatherMap"`, so the existing messages (and the
-`"HTTP 500"` / `"HTTP 401"` assertions) are unchanged. The failure is thrown before the
-cache write, so errors are never cached. The client calls only `http.get`; the
+`"HTTP 500"` / `"HTTP 401"` assertions) are unchanged. The check runs before the cache
+write, so a non-`ok` response is never stored. The client calls only `http.get`; the
 non-`ok` tests mock only that method.
+
+The boundary is `response.ok`, not body validity. An `ok` response is stored before the
+provider validates its shape, so a 2xx body that is really an error — for example
+OpenWeatherMap's `{ "cod": 401, "message": "invalid api key" }` — is cached, and the
+provider's shape check then throws; the next call inside the TTL replays that body and
+throws again. This matches the previous single-entry caches, which also stored the
+parsed body after the `ok` check and before mapping, so the extraction keeps it and a
+shape-validation hook is out of scope. The still-in-force `weather-services`
+`Error Handling` requirement's "Not cache error responses" is therefore read as
+covering non-`ok` and thrown failures, which this change preserves; the modified
+`Caching` requirement states that scope explicitly.
 
 Rejected: returning `HttpResponse` and checking `ok` in each service. That is the
 duplication being removed.
@@ -114,11 +131,16 @@ duplication being removed.
 
 The client logs a cache hit and a miss at debug with
 `{ ...logFields, provider: providerLabel }`, and a failure at error with
-`{ provider, status }`. `logFields` is optional and the weather services pass only
-`{ latitude, longitude }`. Neither the URL nor the cache key is logged. The services'
-current `"Fetching ... data"` debug lines are removed because the client now emits the
-hit/miss record with the same coordinates; this avoids logging "Fetching" on a cache
-hit.
+`{ provider, status }`. `logFields` is typed as
+`{ latitude?: number; longitude?: number }`, so a caller can pass coordinates and
+nothing else: a credential field cannot be compiled into the record even by mistake,
+and the client adds only the provider label. The approved task 1.1 text still spells the
+parameter as `Record<string, unknown>`; this design's type supersedes that spelling
+without changing the parameter's name, position, or behaviour, and `tasks.md` stays as
+approved. The weather services pass `{ latitude, longitude }`. Neither the URL nor the
+cache key is logged. The services' current `"Fetching ... data"` debug lines are removed
+because the client now emits the hit/miss record with the same coordinates; this avoids
+logging "Fetching" on a cache hit.
 
 Rejected: logging the key. Open-Meteo's key includes coordinates and is harmless today,
 but the client accepts arbitrary keys and must not assume they are non-sensitive.
@@ -160,6 +182,22 @@ references `CachedJsonClient` (a source check, as the delegation scenario requir
 provider-level logging case asserts that no record from `OpenWeatherMapService` carries
 the request URL, the `appid` value, or the `onecall` path.
 
+Documentation assertions go to `packages/core/tests/weather-services-docs.test.ts`, the
+suite that reads the docs files. They cover the updated `docs/services/weather.md`
+caching note (it names the shared internal `CachedJsonClient`, states the 5-minute TTL,
+coordinate-keyed entries and the Open-Meteo horizon key, and states that a provider
+error is thrown rather than cached, with no provider URL, path, or API key) and the
+`docs/architecture.md` `http/` row plus the `HttpClient` note naming
+`CachedJsonClient`.
+
+Test file ownership: neither weather suite appears in any approved task's `touches`
+(2.5 lists `packages/core/src/services/**` and `cached-json-client.test.ts`). Task 2.5
+owns both suites; before implementation its `touches` must additionally list
+`packages/core/tests/weather-services.test.ts` and
+`packages/core/tests/weather-services-docs.test.ts`, and no other task may edit them.
+This reword keeps `tasks.md` exactly as approved, so the two globs are recorded here and
+in Open Questions for the factory or a reviewer to apply.
+
 ## Contract Changes
 
 None. `CachedJsonClient` is `@ts-ha/core`-internal. `@ts-ha/shared`, the contract
@@ -174,9 +212,11 @@ inventory, and the dependency graph are untouched; the only edge is the existing
 - **Coordinate string keys** → Keys use the resolved numbers' default string form
   (`1` and `1.0` produce the same key). This matches the old exact-number comparison for
   values received from config or JSON; no rounding is introduced.
-- **Caller-supplied log fields** → The client spreads `logFields` into its debug record.
-  The weather services pass only coordinates; a future caller must not pass credentials.
-  The client itself never logs the URL or key.
+- **Caller-supplied log fields** → `logFields` is typed to optional `latitude` /
+  `longitude`, so the compiler rejects an extra field such as a credential and the
+  client never logs the URL, the cache key, or any field it was not given. A future
+  provider needing more context must extend that type deliberately instead of passing an
+  arbitrary record.
 - **Bounded FIFO cache** → The map holds at most 100 entries (or the constructor's
   `maxEntries`) and evicts the oldest inserted key when full, regardless of freshness.
   A fresh entry can therefore be evicted before its TTL, and a later call for that key
@@ -185,12 +225,17 @@ inventory, and the dependency graph are untouched; the only edge is the existing
   locations × horizons), so eviction is not expected today; a future provider with a
   larger key space should size `maxEntries` deliberately or choose a TTL- or
   hit-aware policy.
-- **Weather-suite additions and `touches`** → The new provider-level cases land in
-  `packages/core/tests/weather-services.test.ts`, but the approved `tasks.md` names that
-  file in no task's `touches` (2.5 covers `packages/core/src/services/**` and
-  `cached-json-client.test.ts` only). The task list is frozen for this reword, so the
-  globs must be widened for whichever task adds those cases before implementation, or
-  the edits fall outside its allowed files.
+- **Cached 2xx error bodies** → Because the client keys off `response.ok`, a provider
+  that returns an error payload with HTTP 200 has that body cached, so later calls inside
+  the TTL throw from the provider's shape check without refetching. This is the previous
+  single-entry behaviour, unchanged; a shape-validation hook or a separate short TTL for
+  such bodies is a separate change.
+- **Weather-suite additions and `touches`** → The new cases land in
+  `packages/core/tests/weather-services.test.ts` and
+  `packages/core/tests/weather-services-docs.test.ts`, and the approved `tasks.md` names
+  neither in any task's `touches`. D7 records the resolution: task 2.5 owns both files
+  and its `touches` must be widened with those two paths before implementation. This
+  reword cannot make that edit without changing the approved task metadata.
 - **Fake timers in tests** → Restore real timers in `afterEach` so later suites in the
   same process are unaffected.
 - **No retry/timeout change** → `HttpClient` defaults still apply; the client adds no
@@ -203,7 +248,9 @@ instance; a restart starts empty as before. Rollback is a code revert.
 
 ## Open Questions
 
-None on behaviour: the request fixes the scope, key schemes, TTL, error text, and
-acceptance criteria. One process question remains — should the approved `tasks.md`
-`touches` be widened to include `packages/core/tests/weather-services.test.ts`, and on
-which task? This reword keeps the task list exactly as approved and does not change it.
+No open behavioural questions: the request fixes the scope, key schemes, TTL, error
+text, and acceptance criteria. One process item remains: task 2.5's `touches` in the
+approved `tasks.md` should also list `packages/core/tests/weather-services.test.ts` and
+`packages/core/tests/weather-services-docs.test.ts` (D7), and task 1.1's text should
+carry the narrowed `logFields` type from D1/D5. This reword keeps the task list exactly
+as approved, so both edits are left to the factory or a reviewer.

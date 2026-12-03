@@ -4,7 +4,9 @@
 
 Both implementations MUST cache responses in-memory through the shared internal
 `CachedJsonClient` with a 5-minute TTL. Cache entries MUST be isolated by location and,
-for Open-Meteo, by forecast horizon. A non-`ok` response MUST NOT be cached.
+for Open-Meteo, by forecast horizon. A non-`ok` response MUST NOT be cached. An `ok`
+response is stored before the provider validates its body, so that guarantee covers only
+non-`ok` responses and thrown failures.
 
 #### Scenario: Repeated calls for the same key reuse the response
 
