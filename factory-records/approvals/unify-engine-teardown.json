@@ -1,0 +1,15 @@
+{
+  "changeId": "unify-engine-teardown",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "6c64ad7a0fbd81c881f898fad501d613c7d7a350",
+  "hash": "eed95ee3cf066a8593ee1a5fd1c2901122b6c82168b73d57c8e4e6754fe383cb",
+  "approvedAt": "2026-12-03T14:23:00.960Z",
+  "history": [
+    {
+      "hash": "52f426426922d2bbb7a2711a2b3054184219d912f4763f3271f96ad1d1286f4d",
+      "specCommit": "08bce2d8de4308552cb4a6aa3236e8f8b98df370",
+      "at": "2026-12-03T13:56:08.939Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
