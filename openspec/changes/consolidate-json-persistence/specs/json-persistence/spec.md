@@ -137,14 +137,26 @@ a single write, MUST keep at most one timer pending, and MUST `unref()` that tim
 
 ### Requirement: Scheduled Saves Use the Store Save Path
 
-A scheduled write MUST invoke the store's public save path (or a configured flush
-target), not an internal helper method, so an overridden `save()` still runs.
+For the stores whose public `save()` performs a write — `StateManager` and
+`DeviceStateStore` — a scheduled write MUST invoke that public save path (or a
+configured flush target), not an internal helper method, so an overridden `save()`
+still runs. The catalog's public `save(): void` only schedules a write, so its timer
+MUST instead run the helper's serialized save directly, even when `save()` has been
+replaced.
 
 #### Scenario: A store save override is invoked by the timer
 
-- **WHEN** a store replaces its public `save()` and a scheduled interval elapses
+- **WHEN** `StateManager` or `DeviceStateStore` replaces its public `save()` and a
+  scheduled interval elapses
 - **THEN** the replacement is invoked once and delegates to the helper's serialized
   save
+
+#### Scenario: The catalog timer does not re-arm through its own save
+
+- **WHEN** the HomeKit catalog's scheduled interval elapses, including when its public
+  `save()` has been replaced
+- **THEN** the helper performs the serialized write directly and that run does not
+  schedule another write
 
 ### Requirement: Serialized Saves
 

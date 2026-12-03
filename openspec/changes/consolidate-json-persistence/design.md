@@ -111,8 +111,10 @@ object and a different success count.
 
 `StateManager` and `DeviceStateStore` pass `flushTarget: () => this.save()`. The arrow
 reads `this.save` at call time, so a test or caller that replaces the public method is
-honoured. The catalog has a synchronous `save(): void`, so it omits `flushTarget`;
-its timer and `flush()` run the helper's serialized save directly.
+honoured. The catalog has a synchronous `save(): void` that only schedules a write, so
+it omits `flushTarget`; its timer and `flush()` run the helper's serialized save
+directly, because calling the catalog's own `save()` from the timer would schedule
+another timer and keep re-arming.
 
 Rejected: the timer calling `this.save()` on the helper directly. It would break the
 existing coalescing tests. Rejected: moving the timer back into each store. It would
