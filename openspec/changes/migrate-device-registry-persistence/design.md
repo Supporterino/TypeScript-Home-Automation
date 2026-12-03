@@ -131,7 +131,12 @@ Rejected: a generic label-based success log. It would drop the registry's three 
 ### D5 — Tests pin delegation, the absence of the primitives, and serialization
 
 Extend the existing `describe("persistence")` in
-`packages/core/tests/device-registry.test.ts` without changing existing cases:
+`packages/core/tests/device-registry.test.ts` without removing or weakening any existing
+case; a case may be renamed or strengthened only when its new assertions still cover
+everything it asserted before. The defaults case is renamed from `defaults persist to true
+when no persistence options are given` to `Persistence defaults are unchanged when no
+persistence options are given`, keeping its assertions and adding the default-path and
+label checks:
 
 1. **Delegation and no legacy path** — spy on `JsonFileStore.prototype.load` and `save`
    and assert one call each for `registry.load()`/`registry.save()`; read the module

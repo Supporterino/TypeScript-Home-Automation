@@ -32,7 +32,8 @@ a cold-start seed, so live MQTT data always wins.
 #### Scenario: Persistence defaults are unchanged
 
 - **WHEN** the registry is constructed without persistence options
-- **THEN** it persists to `./device-registry.json` with the `"device registry"` label
+- **THEN** `persist` stays true, so `save()` writes to `./device-registry.json` with the
+  `"device registry"` label
 
 #### Scenario: Persistence is disabled
 

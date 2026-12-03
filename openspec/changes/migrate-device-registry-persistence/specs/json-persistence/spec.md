@@ -21,7 +21,8 @@ serialization and restore validation.
   `save(): void`, and `flush()`, or `DeviceRegistry.load()`/`save()`
 - **THEN** the signatures, return types, options, and defaults are unchanged, and the
   existing state-manager, device-state-store, device-catalog-source, HomeKit, and
-  device-registry suites pass without modifying their existing cases
+  device-registry cases are neither removed nor weakened; a case may be renamed or
+  strengthened only when its new assertions still cover everything it asserted before
 
 #### Scenario: Operator log output is unchanged
 
