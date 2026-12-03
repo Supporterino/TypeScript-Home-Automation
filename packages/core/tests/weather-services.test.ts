@@ -153,7 +153,7 @@ describe("OpenMeteoService", () => {
     expect(url).not.toContain("latitude=49.4");
   });
 
-  it("does not serve a cached response for a different location", async () => {
+  it("bypasses another location's cache for a location override", async () => {
     const http = createMockHttp(OPEN_METEO_RESPONSE);
     const service = new OpenMeteoService(
       { location: { latitude: 49.4, longitude: 8.7 } },
@@ -185,7 +185,7 @@ describe("OpenMeteoService", () => {
     expect(http.get as unknown as ReturnType<typeof mock>).toHaveBeenCalledTimes(1);
   });
 
-  it("requests forecast_days=5 instead of reusing the one-day entry", async () => {
+  it("does not serve a shorter forecast for the same location", async () => {
     const http = createMockHttp(OPEN_METEO_RESPONSE);
     const service = new OpenMeteoService(
       { location: { latitude: 49.4, longitude: 8.7 } },
@@ -419,7 +419,7 @@ describe("OpenWeatherMapService", () => {
     expect(url).not.toContain("lat=49.4");
   });
 
-  it("does not serve a cached response for a different location", async () => {
+  it("bypasses another location's cache for a location override", async () => {
     const http = createMockHttp(OWM_RESPONSE);
     const service = new OpenWeatherMapService(
       { apiKey: "k", location: { latitude: 49.4, longitude: 8.7 } },
