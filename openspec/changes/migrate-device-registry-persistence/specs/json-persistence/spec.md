@@ -3,10 +3,11 @@
 ### Requirement: Single Shared Persistence Implementation
 
 The system MUST implement load-with-backup-recovery, the serialized save chain, atomic
-writes, and the coalescing timer used by `StateManager`, `DeviceStateStore`,
-`HomekitAccessoryCatalog`, and `DeviceRegistry` in one internal `JsonFileStore`. Each
-store MUST keep its own snapshot serialization and restore validation, and
-`DeviceRegistry` MUST use the helper's explicit `save()` rather than its timer.
+writes, and a coalescing timer in one internal `JsonFileStore`. The coalescing timer
+serves the three debounced stores, `StateManager`, `DeviceStateStore`, and
+`HomekitAccessoryCatalog`. `DeviceRegistry` uses only the helper's explicit `save()` and
+never the timer, so its save stays un-debounced. Each store MUST keep its own snapshot
+serialization and restore validation.
 
 #### Scenario: Stores delegate persistence to the helper
 
