@@ -1,5 +1,3 @@
-import { mkdir } from "node:fs/promises";
-import { dirname } from "node:path";
 import type {
   BridgeEventPayload,
   ZigbeeDevice,
@@ -9,7 +7,7 @@ import type {
 import type { Logger } from "pino";
 import type { Config } from "../config.js";
 import type { MqttMessageHandler, MqttService } from "../mqtt/mqtt-service.js";
-import { readJsonWithBackup, writeJsonAtomically } from "../state/json-persistence.js";
+import { type JsonFileSnapshot, JsonFileStore } from "../state/json-persistence.js";
 import { mapZ2MExposes } from "./z2m-mapper.js";
 
 /**
@@ -108,8 +106,15 @@ export class DeviceRegistry {
   /** Handler for the `bridge/event` topic — stored for unsubscribe. */
   private bridgeEventHandler: MqttMessageHandler | null = null;
 
-  private readonly persist: boolean;
   private readonly filePath: string;
+  private readonly persistence: JsonFileStore;
+
+  /** Counts recorded by the last `serialize()`, reported on a successful write. */
+  private lastPersistedCounts: { devices: number; states: number; groups: number } = {
+    devices: 0,
+    states: 0,
+    groups: 0,
+  };
 
   constructor(
     private readonly mqtt: MqttService,
@@ -118,8 +123,25 @@ export class DeviceRegistry {
     private readonly niceNames: DeviceNiceNames = {},
     persistenceOptions: DeviceRegistryPersistenceOptions = {},
   ) {
-    this.persist = persistenceOptions.persist ?? true;
     this.filePath = persistenceOptions.filePath ?? "./device-registry.json";
+    this.persistence = new JsonFileStore({
+      logger,
+      filePath: this.filePath,
+      label: "device registry",
+      persist: persistenceOptions.persist ?? true,
+      serialize: () => this.serialize(),
+      restore: (parsed, file) => this.restore(parsed, file),
+      onPersisted: () => {
+        const { devices, states, groups } = this.lastPersistedCounts;
+        this.logger.info(
+          { devices, states, groups, file: this.filePath },
+          "Device registry persisted to disk",
+        );
+      },
+      onPersistFailed: (err) => {
+        this.logger.error({ err, file: this.filePath }, "Failed to persist device registry");
+      },
+    });
   }
 
   // ---------------------------------------------------------------------------
@@ -133,11 +155,7 @@ export class DeviceRegistry {
    * fire. Incoming MQTT data always wins over persisted data.
    */
   async load(): Promise<void> {
-    if (!this.persist) return;
-
-    await readJsonWithBackup(this.filePath, this.logger, "device registry", (parsed, file) =>
-      this.restore(parsed, file),
-    );
+    await this.persistence.load();
   }
 
   /**
@@ -236,8 +254,8 @@ export class DeviceRegistry {
               "Failed to unsubscribe after a failed restore subscription",
             );
           }
-          // A subscription failure must not be mistaken for file corruption by the
-          // readJsonWithBackup caller — log it and keep the remaining devices.
+          // A subscription failure must not be mistaken for snapshot corruption by the
+          // persistence helper — log it and keep the remaining devices.
           this.logger.error(
             { err, friendlyName: friendly_name },
             "Failed to subscribe to restored device topic",
@@ -257,75 +275,72 @@ export class DeviceRegistry {
    * Called by the engine before `stop()` on shutdown.
    */
   async save(): Promise<void> {
-    if (!this.persist) return;
+    await this.persistence.save();
+  }
 
-    try {
-      // Serialize each entry individually so one bad value cannot abort the
-      // entire save — unserializable entries are skipped and logged. Building the
-      // maps from entries keeps a `__proto__` key an own data property.
-      const deviceEntries: [string, ZigbeeDevice][] = [];
-      for (const [name, device] of this.devices) {
-        try {
-          JSON.stringify(device);
-          deviceEntries.push([name, device]);
-        } catch (err) {
-          this.logger.warn(
-            { err, friendlyName: name },
-            "Skipping unserializable device while persisting the device registry",
-          );
-        }
+  /** Build the snapshot the persistence helper writes, skipping unserializable entries. */
+  private serialize(): JsonFileSnapshot {
+    // Serialize each entry individually so one bad value cannot abort the
+    // entire save — unserializable entries are skipped and logged. Building the
+    // maps from entries keeps a `__proto__` key an own data property.
+    const deviceEntries: [string, ZigbeeDevice][] = [];
+    for (const [name, device] of this.devices) {
+      try {
+        JSON.stringify(device);
+        deviceEntries.push([name, device]);
+      } catch (err) {
+        this.logger.warn(
+          { err, friendlyName: name },
+          "Skipping unserializable device while persisting the device registry",
+        );
       }
-      const devicesObj = Object.fromEntries(deviceEntries);
-
-      const stateEntries: [string, Record<string, unknown>][] = [];
-      for (const [name, state] of this.deviceStates) {
-        try {
-          JSON.stringify(state);
-          stateEntries.push([name, state]);
-        } catch (err) {
-          this.logger.warn(
-            { err, friendlyName: name },
-            "Skipping unserializable device state while persisting the device registry",
-          );
-        }
-      }
-      const statesObj = Object.fromEntries(stateEntries);
-
-      const groupsArr: ZigbeeGroup[] = [];
-      for (const [id, group] of this.groups) {
-        try {
-          JSON.stringify(group);
-          groupsArr.push(group);
-        } catch (err) {
-          this.logger.warn(
-            { err, groupId: id },
-            "Skipping unserializable group while persisting the device registry",
-          );
-        }
-      }
-
-      // Every surviving entry serialized individually, so this cannot throw.
-      const contents = JSON.stringify(
-        { devices: devicesObj, states: statesObj, groups: groupsArr },
-        null,
-        2,
-      );
-
-      await mkdir(dirname(this.filePath), { recursive: true });
-      await writeJsonAtomically(this.filePath, contents, this.logger, "device registry");
-
-      this.logger.info(
-        {
-          devices: Object.keys(devicesObj).length,
-          states: Object.keys(statesObj).length,
-          groups: groupsArr.length,
-          file: this.filePath,
-        },
-        "Device registry persisted to disk",
-      );
-    } catch (err) {
-      this.logger.error({ err, file: this.filePath }, "Failed to persist device registry");
     }
+    const devicesObj = Object.fromEntries(deviceEntries);
+
+    const stateEntries: [string, Record<string, unknown>][] = [];
+    for (const [name, state] of this.deviceStates) {
+      try {
+        JSON.stringify(state);
+        stateEntries.push([name, state]);
+      } catch (err) {
+        this.logger.warn(
+          { err, friendlyName: name },
+          "Skipping unserializable device state while persisting the device registry",
+        );
+      }
+    }
+    const statesObj = Object.fromEntries(stateEntries);
+
+    const groupsArr: ZigbeeGroup[] = [];
+    for (const [id, group] of this.groups) {
+      try {
+        JSON.stringify(group);
+        groupsArr.push(group);
+      } catch (err) {
+        this.logger.warn(
+          { err, groupId: id },
+          "Skipping unserializable group while persisting the device registry",
+        );
+      }
+    }
+
+    this.lastPersistedCounts = {
+      devices: deviceEntries.length,
+      states: stateEntries.length,
+      groups: groupsArr.length,
+    };
+
+    // Every surviving entry serialized individually, so this cannot throw.
+    const contents = JSON.stringify(
+      { devices: devicesObj, states: statesObj, groups: groupsArr },
+      null,
+      2,
+    );
+
+    return {
+      contents,
+      count: deviceEntries.length + stateEntries.length + groupsArr.length,
+    };
   }
 
   /**

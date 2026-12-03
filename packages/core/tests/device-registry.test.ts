@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { ZigbeeDevice, ZigbeeGroup } from "@ts-ha/shared/types";
 import pino from "pino";
 import type { Config } from "../src/config.js";
@@ -1006,6 +1008,25 @@ describe("DeviceRegistry", () => {
   // ---------------------------------------------------------------------------
 
   describe("persistence", () => {
+    it("Registry persistence delegates to the shared store", async () => {
+      const source = await readFile(
+        join(import.meta.dir, "../src/zigbee/device-registry.ts"),
+        "utf-8",
+      );
+
+      expect(source).toContain("new JsonFileStore(");
+      expect(source).toContain("await this.persistence.load()");
+      expect(source).toContain("await this.persistence.save()");
+      // The raw file primitives now live in the helper only.
+      expect(source).not.toContain("readJsonWithBackup");
+      expect(source).not.toContain("writeJsonAtomically");
+      expect(source).not.toContain("mkdir");
+      expect(source).not.toContain("dirname");
+      // The registry keeps an explicit save; it does not debounce or flush.
+      expect(source).not.toContain("scheduleSave");
+      expect(source).not.toContain("flush(");
+    });
+
     /** Build a registry with specific persistence options and a mock mqtt. */
     function makePersistedRegistry(
       persistenceOptions: DeviceRegistryPersistenceOptions,
