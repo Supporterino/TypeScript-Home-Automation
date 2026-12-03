@@ -6,8 +6,10 @@ interface CacheEntry {
   fetchedAt: number;
 }
 
+const DEFAULT_MAX_ENTRIES = 100;
+
 /**
- * Per-instance, string-keyed JSON cache with a fixed TTL.
+ * Per-instance, string-keyed JSON cache with a fixed TTL and a bounded entry count.
  *
  * The cache key is opaque to this class and is never logged; callers pass a
  * provider label so failure logs stay identifiable without exposing the URL.
@@ -20,6 +22,7 @@ export class CachedJsonClient {
     private readonly logger: Logger,
     private readonly providerLabel: string,
     private readonly ttlMs = 5 * 60 * 1000,
+    private readonly maxEntries = DEFAULT_MAX_ENTRIES,
   ) {}
 
   async get<T>(key: string, url: string, logFields?: Record<string, unknown>): Promise<T> {
@@ -48,7 +51,17 @@ export class CachedJsonClient {
       throw new Error(`${this.providerLabel} API error: HTTP ${response.status}`);
     }
 
-    this.cache.set(key, { data: response.data, fetchedAt: Date.now() });
+    this.store(key, { data: response.data, fetchedAt: Date.now() });
     return response.data;
+  }
+
+  private store(key: string, entry: CacheEntry): void {
+    // Map preserves insertion order, so the first key is the oldest.
+    while (this.cache.size >= this.maxEntries) {
+      const oldestKey = this.cache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.cache.delete(oldestKey);
+    }
+    this.cache.set(key, entry);
   }
 }

@@ -120,6 +120,25 @@ describe("CachedJsonClient", () => {
       expect(get).toHaveBeenCalledTimes(2);
     });
 
+    it("bounds the cache to maxEntries by evicting the oldest key", async () => {
+      const { http, get } = createHttp([
+        httpResponse(200, { value: "a" }),
+        httpResponse(200, { value: "b" }),
+        httpResponse(200, { value: "c" }),
+        httpResponse(200, { value: "a-refetched" }),
+      ]);
+      const client = new CachedJsonClient(http, logger, "Provider", TTL_MS, 2);
+
+      await client.get("a", URL);
+      await client.get("b", URL);
+      // Fills the bound; "a" is the oldest and gets evicted.
+      await client.get("c", URL);
+      const refetched = await client.get<{ value: string }>("a", URL);
+
+      expect(refetched).toEqual({ value: "a-refetched" });
+      expect(get).toHaveBeenCalledTimes(4);
+    });
+
     it("does not cache a non-OK response", async () => {
       const { http, get } = createHttp([
         httpResponse(401, { error: "unauthorized" }),
