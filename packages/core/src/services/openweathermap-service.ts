@@ -6,6 +6,7 @@ import type {
   WeatherService,
 } from "@ts-ha/shared/types/weather";
 import type { Logger } from "pino";
+import { CachedJsonClient } from "../http/cached-json-client.js";
 import type { HttpClient } from "../http/http-client.js";
 
 /**
@@ -80,28 +81,24 @@ interface OWMOneCallResponse {
  */
 export class OpenWeatherMapService implements WeatherService {
   private readonly baseUrl: string;
-
-  /** Cached API response with TTL, keyed by the resolved coordinates. */
-  private cache: {
-    data: OWMOneCallResponse;
-    fetchedAt: number;
-    latitude: number;
-    longitude: number;
-  } | null = null;
-
-  /** Cache TTL in milliseconds (default: 5 minutes). */
-  private readonly cacheTtlMs = 5 * 60 * 1000;
+  private readonly client: CachedJsonClient;
 
   constructor(
     private readonly config: OpenWeatherMapConfig,
-    private readonly http: HttpClient,
-    private readonly logger: Logger,
+    http: HttpClient,
+    logger: Logger,
   ) {
     this.baseUrl = config.baseUrl ?? "https://api.openweathermap.org";
+    this.client = new CachedJsonClient(http, logger, "OpenWeatherMap");
   }
 
   async getCurrent(location?: WeatherLocation): Promise<CurrentWeather> {
-    const data = await this.fetchOneCall(location);
+    const { latitude, longitude } = location ?? this.config.location;
+    const url = `${this.baseUrl}/data/3.0/onecall?lat=${latitude}&lon=${longitude}&units=metric&appid=${this.config.apiKey}`;
+    const data = await this.client.get<OWMOneCallResponse>(`${latitude},${longitude}`, url, {
+      latitude,
+      longitude,
+    });
     const c = data.current;
     if (c === null || typeof c !== "object") {
       throw new Error("OpenWeatherMap response is missing the expected `current` section");
@@ -128,7 +125,12 @@ export class OpenWeatherMapService implements WeatherService {
   }
 
   async getForecast(days = 5, location?: WeatherLocation): Promise<DailyForecast[]> {
-    const data = await this.fetchOneCall(location);
+    const { latitude, longitude } = location ?? this.config.location;
+    const url = `${this.baseUrl}/data/3.0/onecall?lat=${latitude}&lon=${longitude}&units=metric&appid=${this.config.apiKey}`;
+    const data = await this.client.get<OWMOneCallResponse>(`${latitude},${longitude}`, url, {
+      latitude,
+      longitude,
+    });
     if (!Array.isArray(data.daily)) {
       throw new Error("OpenWeatherMap response is missing the expected `daily` forecast array");
     }
@@ -159,35 +161,6 @@ export class OpenWeatherMapService implements WeatherService {
         sunset: new Date(day.sunset * 1000).toISOString(),
       };
     });
-  }
-
-  private async fetchOneCall(location?: WeatherLocation): Promise<OWMOneCallResponse> {
-    const { latitude, longitude } = location ?? this.config.location;
-
-    // Return cached data if still fresh for the same coordinates; an
-    // override request must not serve another location's cached response.
-    if (
-      this.cache &&
-      Date.now() - this.cache.fetchedAt < this.cacheTtlMs &&
-      this.cache.latitude === latitude &&
-      this.cache.longitude === longitude
-    ) {
-      return this.cache.data;
-    }
-
-    const url = `${this.baseUrl}/data/3.0/onecall?lat=${latitude}&lon=${longitude}&units=metric&appid=${this.config.apiKey}`;
-
-    this.logger.debug({ latitude, longitude }, "Fetching OpenWeatherMap data");
-    const response = await this.http.get<OWMOneCallResponse>(url);
-
-    if (!response.ok) {
-      const errMsg = `OpenWeatherMap API error: HTTP ${response.status}`;
-      this.logger.error({ status: response.status }, errMsg);
-      throw new Error(errMsg);
-    }
-
-    this.cache = { data: response.data, fetchedAt: Date.now(), latitude, longitude };
-    return response.data;
   }
 }
 

@@ -1,4 +1,6 @@
-import { describe, expect, it, mock } from "bun:test";
+import { afterEach, describe, expect, it, jest, mock } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { WeatherCondition } from "@ts-ha/shared/types/weather";
 import pino from "pino";
 import type { HttpClient, HttpResponse } from "../src/http/http-client.js";
@@ -432,5 +434,99 @@ describe("OpenWeatherMapService", () => {
       logger,
     );
     expect(service.getForecast(2)).rejects.toThrow(/missing the expected `daily` forecast array/);
+  });
+
+  describe("caching", () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("reuses the response for repeated calls for the same key within five minutes", async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(1_000_000);
+      const http = createMockHttp(OWM_RESPONSE);
+      const service = new OpenWeatherMapService(
+        { apiKey: "k", location: { latitude: 49.4, longitude: 8.7 } },
+        http,
+        logger,
+      );
+
+      await service.getCurrent();
+      await service.getForecast();
+
+      expect((http.get as ReturnType<typeof mock>).mock.calls).toHaveLength(1);
+    });
+
+    it("refetches a stale entry once more than five minutes have passed", async () => {
+      jest.useFakeTimers();
+      jest.setSystemTime(1_000_000);
+      const http = createMockHttp(OWM_RESPONSE);
+      const service = new OpenWeatherMapService(
+        { apiKey: "k", location: { latitude: 49.4, longitude: 8.7 } },
+        http,
+        logger,
+      );
+
+      await service.getCurrent();
+      jest.advanceTimersByTime(5 * 60 * 1000);
+      await service.getCurrent();
+
+      expect((http.get as ReturnType<typeof mock>).mock.calls).toHaveLength(2);
+    });
+
+    it("names the provider for an authorization failure", async () => {
+      const http = {
+        get: mock(() =>
+          Promise.resolve({ status: 401, ok: false, headers: new Headers(), data: {} }),
+        ),
+      } as unknown as HttpClient;
+      const service = new OpenWeatherMapService(
+        { apiKey: "bad", location: { latitude: 0, longitude: 0 } },
+        http,
+        logger,
+      );
+
+      expect(service.getCurrent()).rejects.toThrow("OpenWeatherMap API error: HTTP 401");
+    });
+
+    it("never logs a request URL carrying the API key", async () => {
+      const records: { obj: Record<string, unknown>; message: string }[] = [];
+      const capturing = {
+        debug: (obj: Record<string, unknown>, message: string) => {
+          records.push({ obj, message });
+        },
+        error: (obj: Record<string, unknown>, message: string) => {
+          records.push({ obj, message });
+        },
+      } as unknown as typeof logger;
+      const secret = "SUPER_SECRET_APPID";
+      const http = createMockHttp(OWM_RESPONSE);
+      const service = new OpenWeatherMapService(
+        { apiKey: secret, location: { latitude: 49.4, longitude: 8.7 } },
+        http,
+        capturing,
+      );
+
+      await service.getCurrent();
+      await service.getForecast();
+
+      const serialized = JSON.stringify(records);
+      expect(serialized).not.toContain(secret);
+      expect(serialized).not.toContain("appid");
+      expect(serialized).not.toContain("onecall");
+    });
+
+    it("delegates caching to the client without declaring its own cache members", () => {
+      const source = readFileSync(
+        join(import.meta.dir, "../src/services/openweathermap-service.ts"),
+        "utf8",
+      );
+
+      for (const member of ["cacheTtlMs", "fetchedAt", "fetchOneCall"]) {
+        expect(source).not.toContain(member);
+      }
+      expect(source).not.toMatch(/\bthis\.cache\b/);
+      expect(source).toContain("CachedJsonClient");
+    });
   });
 });
