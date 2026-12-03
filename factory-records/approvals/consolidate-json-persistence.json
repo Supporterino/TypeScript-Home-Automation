@@ -1,0 +1,21 @@
+{
+  "changeId": "consolidate-json-persistence",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "843ff16ce6ec84d4c230065c40fe0d00813f312c",
+  "hash": "23d5da0a5aecc36541cca61c059bbdb8858bcd39edf33b83fe8201965b90e250",
+  "approvedAt": "2026-12-03T10:06:41.048Z",
+  "history": [
+    {
+      "hash": "01936a33079ad63374b8141ab23f41be957dac95357de6244f11254c5d1d7454",
+      "specCommit": "60b4a5f620d959323106f16ad45f38ee6548d2a6",
+      "at": "2026-12-03T09:16:28.270Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "450f3fe5753edf7a0590072b295e66ef06f6535654bb82b4d6ee440356c12318",
+      "specCommit": "720978fc912e4ecf3d64bf7e05ff54c060999d07",
+      "at": "2026-12-03T09:50:00.129Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
