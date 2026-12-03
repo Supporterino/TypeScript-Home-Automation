@@ -1,10 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, jest, mock } from "bun:test";
+import { readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
 import type { Logger } from "pino";
 import pino from "pino";
 import { CachedJsonClient } from "../src/http/cached-json-client.js";
 import type { HttpClient, HttpResponse } from "../src/http/http-client.js";
 
 const logger = pino({ level: "silent" });
+
+async function fileExists(path: string): Promise<boolean> {
+  try {
+    await stat(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const SECRET = "s3cr3t-appid-value";
 const URL = `https://api.openweathermap.org/data/3.0/onecall?lat=49.4&lon=8.7&units=metric&appid=${SECRET}`;
@@ -188,5 +199,16 @@ describe("CachedJsonClient", () => {
         expect(record.obj).not.toHaveProperty("url");
       }
     });
+  });
+
+  it("scopes the cached JSON client changeset to @ts-ha/core", async () => {
+    const changesetPath = join(import.meta.dir, "../../../.changeset/brisk-herons-cache-client.md");
+    // `changeset version` deletes the file after folding its summary into the changelog.
+    if (!(await fileExists(changesetPath))) {
+      return;
+    }
+    const contents = await readFile(changesetPath, "utf-8");
+    const frontMatter = /^---\n([\s\S]*?)\n---\n/.exec(contents);
+    expect(frontMatter?.[1]?.trim()).toBe('"@ts-ha/core": patch');
   });
 });
