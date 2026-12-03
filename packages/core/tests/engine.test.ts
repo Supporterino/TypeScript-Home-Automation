@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, jest, mock } from "bun:test";
+import { afterEach, describe, expect, it, jest, mock, spyOn } from "bun:test";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import pino, { type Logger } from "pino";
 import { Automation, type Trigger } from "../src/automation.js";
+import { DeviceStateStore } from "../src/device-sources/device-state-store.js";
 import { createEngine, type Engine } from "../src/engine.js";
 import type { ServicePlugin } from "../src/services/service-plugin.js";
 import type { ShellyService } from "../src/services/shelly-service.js";
@@ -258,7 +259,9 @@ describe("createEngine", () => {
     });
 
     it("runs shutdown steps in order with the state flush before MQTT disconnect", async () => {
-      engine = createTestEngine();
+      engine = createTestEngine({
+        deviceRegistry: { enabled: true, persist: false, filePath: "./device-registry.json" },
+      });
       await engine.start();
 
       const order: string[] = [];
@@ -270,20 +273,40 @@ describe("createEngine", () => {
       engine.energy.stop = mock(() => record("stop-energy-aggregator"));
       engine.devices.stop = mock(() => record("stop-device-sources"));
       engine.services.stopAll = mock(() => record("stop-service-plugins"));
+      const registry = engine.deviceRegistry;
+      if (!registry) throw new Error("device registry expected for this test");
+      registry.save = mock(() => record("save-device-registry"));
+      registry.stop = mock(() => record("stop-device-registry"));
       engine.state.flush = mock(() => record("save-state"));
       engine.mqtt.disconnect = mock(() => record("disconnect-mqtt"));
+      const deviceStateFlush = spyOn(DeviceStateStore.prototype, "flush").mockImplementation(() =>
+        record("save-device-state"),
+      );
 
-      await engine.stop();
+      try {
+        await engine.stop();
+      } finally {
+        deviceStateFlush.mockRestore();
+      }
 
       expect(order).toEqual([
         "stop-automations",
         "stop-energy-aggregator",
         "stop-device-sources",
         "stop-service-plugins",
+        "save-device-registry",
+        "stop-device-registry",
         "save-state",
+        "save-device-state",
         "disconnect-mqtt",
       ]);
       expect(order.indexOf("save-state")).toBeLessThan(order.indexOf("disconnect-mqtt"));
+      expect(order.indexOf("save-device-state")).toBeLessThan(order.indexOf("disconnect-mqtt"));
+      // The device registry is still running when device sources stop: a final
+      // device command from an automation's onStop() remains deliverable.
+      expect(order.indexOf("stop-device-sources")).toBeLessThan(
+        order.indexOf("save-device-registry"),
+      );
     });
 
     it("logs a failing teardown step and keeps tearing down", async () => {
