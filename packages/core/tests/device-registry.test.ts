@@ -1802,6 +1802,47 @@ describe("DeviceRegistry", () => {
       await rm(dir, { recursive: true, force: true });
     });
 
+    it("logs the persisted device, state, and group counts on a successful save", async () => {
+      const { mkdtemp, rm } = await import("node:fs/promises");
+      const { tmpdir } = await import("node:os");
+      const { join } = await import("node:path");
+      const dir = await mkdtemp(join(tmpdir(), "ts-ha-registry-save-log-"));
+      const tmpFile = join(dir, "device-registry.json");
+      const capturing = createCapturingLogger();
+      const freshMqtt = createMockMqtt();
+
+      const registry = new DeviceRegistry(
+        freshMqtt.mqtt,
+        { ...config, deviceRegistry: { enabled: true, persist: true, filePath: tmpFile } },
+        capturing.logger,
+        {},
+        { persist: true, filePath: tmpFile },
+      );
+      registry.start();
+      freshMqtt.emit("zigbee2mqtt/bridge/devices", [
+        makeDevice("bulb"),
+        makeDevice("sensor"),
+      ] as unknown as Record<string, unknown>);
+      freshMqtt.emit("zigbee2mqtt/bridge/groups", [makeGroup(1, "lamp")] as unknown as Record<
+        string,
+        unknown
+      >);
+      freshMqtt.emit("zigbee2mqtt/bulb", { state: "ON" });
+
+      await registry.save();
+
+      const persisted = capturing.lines.find(
+        (line) => line.msg === "Device registry persisted to disk",
+      );
+      expect(persisted?.level).toBe(30);
+      expect(persisted?.devices).toBe(2);
+      expect(persisted?.states).toBe(1);
+      expect(persisted?.groups).toBe(1);
+      expect(persisted?.file).toBe(tmpFile);
+
+      await rm(dir, { recursive: true, force: true });
+    });
+
     it("ignores a leftover .tmp file and loads the primary snapshot", async () => {
       const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
       const { tmpdir } = await import("node:os");
