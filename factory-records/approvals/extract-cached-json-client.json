@@ -1,0 +1,39 @@
+{
+  "changeId": "extract-cached-json-client",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "590dcce66f60bab2cb0a2c061615c1fb72778dbd",
+  "hash": "e2e9ca563717ef0d9d4f2cb303e4146232436733316c2bff28e5527b9cdcda0f",
+  "approvedAt": "2026-12-03T13:36:49.683Z",
+  "history": [
+    {
+      "hash": "da2459e607ab4a86aef43a8b7d725adbe1780c83d5624f1623bf34de5d93f164",
+      "specCommit": "565abc32fa71db20cafd371f1929963e09fa26d9",
+      "at": "2026-12-03T11:18:59.072Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "c63bff2bb72f97f06500e1d3c8d0d1c95664924161c65d5384ee8f273ff4b287",
+      "specCommit": "399d5872cf9938aa7bc6b0d06ed7f93f59bde966",
+      "at": "2026-12-03T12:08:29.519Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "39af5a174b68bacb139d0a3e9e1da742574c1a8f91b9eb8fd080b2654446fae7",
+      "specCommit": "5fc3c5066a89f6ebae5d0706883d86cbcf97050d",
+      "at": "2026-12-03T12:24:05.930Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "d968abc8deb37de12e1605dd3d9e7acd92612c80ce01f9d6a04daf0b43da876a",
+      "specCommit": "d0052eed8dd1439fffe74180d672dae64402b3db",
+      "at": "2026-12-03T13:15:51.587Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "2702e8be6331ef4c7efbfb796903e128573308cc7346161497f18ed518653d85",
+      "specCommit": "1a44d1161ccf2df675e123eb1d653e78cccc4084",
+      "at": "2026-12-03T13:26:16.111Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
