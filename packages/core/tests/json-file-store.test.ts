@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Logger } from "pino";
+import pino, { type Logger } from "pino";
 import { JsonFileStore, type JsonFileStoreOptions } from "../src/state/json-persistence.js";
+
+const logger = pino({ level: "silent" });
 
 interface RecordingLogger {
   logger: Logger;
@@ -16,6 +18,7 @@ function createRecordingLogger(): RecordingLogger {
   const debugCalls: unknown[][] = [];
   const errorCalls: unknown[][] = [];
   const warnCalls: unknown[][] = [];
+  // Test double: expose only the log methods the store actually calls.
   const logger = {
     debug: (...args: unknown[]) => debugCalls.push(args),
     error: (...args: unknown[]) => errorCalls.push(args),
@@ -53,7 +56,7 @@ let dir = "";
 
 function makeStore(overrides: Partial<JsonFileStoreOptions> = {}): JsonFileStore {
   return new JsonFileStore({
-    logger: createRecordingLogger().logger,
+    logger,
     filePath: join(dir, "store.json"),
     label: "state",
     serialize: () => ({ contents: "{}", count: 0 }),
@@ -188,25 +191,30 @@ describe("JsonFileStore", () => {
   it("produces one write from a burst of mutations inside one flush interval", async () => {
     const filePath = join(dir, "store.json");
     let writes = 0;
+    let persistedCount = 0;
     let value = 0;
     const store = makeStore({
       filePath,
       flushIntervalMs: 25,
       serialize: () => {
         writes += 1;
-        return { contents: JSON.stringify({ value }), count: value };
+        return { contents: JSON.stringify({ value }), count: 1 };
+      },
+      onPersisted: () => {
+        persistedCount += 1;
       },
     });
 
-    for (let i = 0; i < 5; i += 1) {
+    for (let i = 0; i < 20; i += 1) {
       value = i;
       store.scheduleSave();
     }
 
-    await waitFor(() => writes === 1);
+    await waitFor(() => persistedCount === 1);
     await sleep(80);
     expect(writes).toBe(1);
-    expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ value: 4 });
+    expect(persistedCount).toBe(1);
+    expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ value: 19 });
   });
 
   it("writes on every mutation when the flush interval is zero", async () => {
@@ -263,7 +271,7 @@ describe("JsonFileStore", () => {
       }
     }
     const store = new OverridingStore({
-      logger: createRecordingLogger().logger,
+      logger,
       filePath,
       label: "state",
       flushIntervalMs: 20,
@@ -280,31 +288,38 @@ describe("JsonFileStore", () => {
     expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ saved: true });
   });
 
-  it("does not overlap concurrent saves", async () => {
+  it("does not overlap concurrent saves and leaves a valid file", async () => {
     const filePath = join(dir, "store.json");
-    let inFlight = false;
-    let overlaps = 0;
+    const snapshot = { ok: true };
+    let inFlight = 0;
+    let maxInFlight = 0;
+    let persistedCount = 0;
+    const failures: unknown[] = [];
     const store = makeStore({
       filePath,
       serialize: () => {
-        if (inFlight) {
-          overlaps += 1;
-        }
-        inFlight = true;
-        return { contents: JSON.stringify({ ok: true }), count: 1 };
+        inFlight += 1;
+        maxInFlight = Math.max(maxInFlight, inFlight);
+        return { contents: JSON.stringify(snapshot), count: 1 };
       },
-      onPersisted: () => {
-        inFlight = false;
+      onPersisted: (count) => {
+        inFlight -= 1;
+        persistedCount += count;
       },
-      onPersistFailed: () => {
-        inFlight = false;
+      onPersistFailed: (err) => {
+        inFlight -= 1;
+        failures.push(err);
       },
     });
 
-    await Promise.all([store.save(), store.save(), store.save(), store.save()]);
+    const calls = Array.from({ length: 5 }, () => store.save());
+    await Promise.all(calls);
 
-    expect(overlaps).toBe(0);
-    expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual({ ok: true });
+    expect(maxInFlight).toBe(1);
+    expect(inFlight).toBe(0);
+    expect(persistedCount).toBe(5);
+    expect(failures).toHaveLength(0);
+    expect(JSON.parse(await readFile(filePath, "utf-8"))).toEqual(snapshot);
     expect(await fileExists(`${filePath}.tmp`)).toBe(false);
   });
 
@@ -328,6 +343,7 @@ describe("JsonFileStore", () => {
     store.scheduleSave();
     await store.save();
     await store.flush();
+    await sleep(30);
 
     expect(serialized).toBe(0);
     expect(restored).toBe(0);
