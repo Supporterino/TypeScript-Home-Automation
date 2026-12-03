@@ -420,9 +420,22 @@ describe("createEngine", () => {
     });
 
     it("skips graceful-only persistence during startup rollback", async () => {
-      engine = createTestEngine();
+      const dir = await mkdtemp(join(tmpdir(), "ts-ha-rollback-"));
+      const deviceStatePath = join(dir, "device-state.json");
+      engine = createTestEngine({
+        deviceRegistry: {
+          enabled: true,
+          persist: false,
+          filePath: join(dir, "device-registry.json"),
+        },
+        deviceState: { persist: true, filePath: deviceStatePath, flushIntervalMs: 1000 },
+      });
       const flushSpy = mock(() => Promise.resolve());
       (engine.state as { flush: unknown }).flush = flushSpy;
+      const registrySaveSpy = mock(() => Promise.resolve());
+      const registry = engine.deviceRegistry;
+      if (!registry) throw new Error("device registry expected for this test");
+      registry.save = registrySaveSpy;
       (engine.mqtt as { connect: unknown }).connect = mock(() =>
         Promise.reject(new Error("connection refused")),
       );
@@ -430,6 +443,11 @@ describe("createEngine", () => {
       await expect(engine.start()).rejects.toThrow("connection refused");
 
       expect(flushSpy).not.toHaveBeenCalled();
+      expect(registrySaveSpy).not.toHaveBeenCalled();
+      // A persisted device-state flush would have created the file.
+      await expect(stat(deviceStatePath)).rejects.toThrow();
+
+      await rm(dir, { recursive: true, force: true });
     });
   });
 
