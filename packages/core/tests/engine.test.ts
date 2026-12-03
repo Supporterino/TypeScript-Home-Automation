@@ -5,6 +5,8 @@ import pino, { type Logger } from "pino";
 import { Automation, type Trigger } from "../src/automation.js";
 import { DeviceStateStore } from "../src/device-sources/device-state-store.js";
 import { createEngine, type Engine } from "../src/engine.js";
+import { HttpServer } from "../src/http/http-server.js";
+import { CronScheduler } from "../src/scheduling/cron-scheduler.js";
 import type { ServicePlugin } from "../src/services/service-plugin.js";
 import type { ShellyService } from "../src/services/shelly-service.js";
 
@@ -339,6 +341,437 @@ describe("createEngine", () => {
       await engine.start();
       const connectMock = engine.mqtt.connect as ReturnType<typeof mock>;
       expect(connectMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  // ── Startup sequence ───────────────────────────────────────────────────
+
+  describe("startup sequence", () => {
+    it("runs the startup steps in order", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "ts-ha-startup-order-"));
+      const order: string[] = [];
+      const fakeLogger = {
+        child: () => fakeLogger,
+        info: (..._args: unknown[]) => {},
+        warn: (...args: unknown[]) => {
+          if (args.some((arg) => typeof arg === "string" && arg.includes("HTTP_TOKEN is empty"))) {
+            order.push("warn-empty-http-token");
+          }
+        },
+        debug: (..._args: unknown[]) => {},
+        trace: (..._args: unknown[]) => {},
+        error: (..._args: unknown[]) => {},
+      } as unknown as Logger;
+
+      engine = createEngine({
+        automationsDir: fixturesDir,
+        logger: fakeLogger,
+        config: {
+          httpServer: { port: 18080, token: "" },
+          state: { persist: false, filePath: join(dir, "state.json"), flushIntervalMs: 1000 },
+          deviceRegistry: {
+            enabled: true,
+            persist: false,
+            filePath: join(dir, "device-registry.json"),
+          },
+          deviceState: {
+            persist: false,
+            filePath: join(dir, "device-state.json"),
+            flushIntervalMs: 1000,
+          },
+        },
+        services: {
+          probe: {
+            serviceKey: "probe",
+            registerRoutes: () => {
+              order.push("mount-plugin-routes");
+            },
+            onStart: async () => {
+              order.push("onStart");
+            },
+            onEngineReady: async () => {
+              order.push("engine-ready");
+            },
+          } satisfies ServicePlugin,
+        },
+      });
+
+      engine.state.load = mock(() => {
+        order.push("load-state");
+        return Promise.resolve();
+      });
+      const registry = engine.deviceRegistry;
+      if (!registry) throw new Error("device registry expected for this test");
+      registry.load = mock(() => {
+        order.push("load-device-registry");
+        return Promise.resolve();
+      });
+      registry.start = mock(() => {
+        order.push("start-device-registry");
+      });
+      registry.save = mock(() => Promise.resolve());
+      registry.stop = mock(() => {
+        order.push("stop-device-registry");
+      });
+      engine.devices.start = mock(() => {
+        order.push("start-device-sources");
+        return Promise.resolve();
+      });
+      engine.manager.discoverAndRegister = mock(() => {
+        order.push("discover-automations");
+        return Promise.resolve();
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() => {
+        order.push("connect-mqtt");
+        return Promise.resolve();
+      });
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+
+      const setManagersSpy = spyOn(HttpServer.prototype, "setManagers").mockImplementation(() => {
+        order.push("set-http-references");
+      });
+      const startSpy = spyOn(HttpServer.prototype, "start").mockImplementation(() => {
+        order.push("http-listen");
+      });
+      const engineStartedSpy = spyOn(HttpServer.prototype, "setEngineStarted").mockImplementation(
+        (started: boolean) => {
+          if (started) order.push("mark-engine-started");
+        },
+      );
+
+      try {
+        await engine.start();
+      } finally {
+        setManagersSpy.mockRestore();
+        startSpy.mockRestore();
+        engineStartedSpy.mockRestore();
+      }
+
+      expect(order).toEqual([
+        "warn-empty-http-token",
+        "set-http-references",
+        "mount-plugin-routes",
+        "http-listen",
+        "load-state",
+        "load-device-registry",
+        "onStart",
+        "connect-mqtt",
+        "start-device-sources",
+        "start-device-registry",
+        "discover-automations",
+        "engine-ready",
+        "mark-engine-started",
+      ]);
+
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it("mounts plugin routes, including the web UI plugin, before the server listens and before onStart", async () => {
+      const order: string[] = [];
+      engine = createEngine({
+        automationsDir: fixturesDir,
+        logger,
+        config: {
+          httpServer: { port: 18081, token: "secret" },
+          state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+          deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+          deviceState: DEVICE_STATE_DISABLED,
+        },
+        services: {
+          "web-ui": {
+            serviceKey: "web-ui",
+            registerRoutes: () => {
+              order.push("web-ui-routes");
+            },
+            onStart: async () => {
+              order.push("onStart");
+            },
+          } satisfies ServicePlugin,
+        },
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() => Promise.resolve());
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+
+      const startSpy = spyOn(HttpServer.prototype, "start").mockImplementation(() => {
+        order.push("listen");
+      });
+      try {
+        await engine.start();
+      } finally {
+        startSpy.mockRestore();
+      }
+
+      expect(order).toEqual(["web-ui-routes", "listen", "onStart"]);
+    });
+
+    it("starts when the Nanoleaf service is not configured and reports the source unavailable", async () => {
+      engine = createTestEngine();
+
+      await engine.start();
+
+      const nanoleaf = engine.devices.sources().find((source) => source.id === "nanoleaf");
+      expect(nanoleaf?.available).toBe(false);
+      expect(engine.services.has("nanoleaf")).toBe(false);
+    });
+
+    it("isolates a failing device source and still starts the rest", async () => {
+      const { logger: capturingLogger, errors } = createCapturingLogger();
+      const explodingShelly = {
+        getDevices: () => {
+          throw new Error("shelly inventory exploded");
+        },
+        onDeviceRegistered: () => {},
+      } as unknown as ShellyService;
+
+      engine = createEngine({
+        automationsDir: fixturesDir,
+        logger: capturingLogger,
+        config: {
+          httpServer: { port: 0, token: "" },
+          state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+          deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+          deviceState: DEVICE_STATE_DISABLED,
+          devices: { shellyPollMs: 60_000, nanoleafPollMs: 60_000 },
+        },
+        services: { shelly: explodingShelly },
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() => Promise.resolve());
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+
+      await expect(engine.start()).resolves.toBeUndefined();
+
+      const statuses = new Map(engine.devices.sources().map((source) => [source.id, source]));
+      expect(statuses.get("shelly")?.started).toBe(false);
+      expect(statuses.get("state")?.started).toBe(true);
+
+      const failure = errors.find(
+        (entry) => entry.message === "Device source failed to start — reporting unavailable",
+      );
+      expect(failure?.fields).toMatchObject({
+        source: "shelly",
+        err: expect.any(Error),
+      });
+    });
+
+    it("reports started without waiting for a device source to enumerate", async () => {
+      const dir = await mkdtemp(join(tmpdir(), "ts-ha-ready-enumeration-"));
+      let readyHookRan = false;
+      let zigbeeEnumeratedAtReady: boolean | null = null;
+
+      engine = createEngine({
+        automationsDir: fixturesDir,
+        logger,
+        config: {
+          httpServer: { port: 0, token: "" },
+          state: { persist: false, filePath: join(dir, "state.json"), flushIntervalMs: 1000 },
+          deviceRegistry: {
+            enabled: true,
+            persist: false,
+            filePath: join(dir, "device-registry.json"),
+          },
+          deviceState: DEVICE_STATE_DISABLED,
+        },
+        services: {
+          probe: {
+            serviceKey: "probe",
+            onEngineReady: async (context) => {
+              readyHookRan = true;
+              zigbeeEnumeratedAtReady =
+                engine.devices.sources().find((source) => source.id === "zigbee")?.hasEnumerated ??
+                null;
+              // A plugin that must wait for the source schedules the wait and
+              // returns, never holding the engine's readiness on enumeration.
+              const signal = context.deviceSourcesStarted;
+              if (signal) void signal.then(() => {});
+            },
+          } satisfies ServicePlugin,
+        },
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() => Promise.resolve());
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+
+      await engine.start();
+
+      expect(readyHookRan).toBe(true);
+      expect(zigbeeEnumeratedAtReady).toBe(false);
+
+      // The engine reported started even though the Zigbee source has not
+      // enumerated: a second start is the warning-only no-op.
+      await engine.start();
+      const connectMock = engine.mqtt.connect as ReturnType<typeof mock>;
+      expect(connectMock).toHaveBeenCalledTimes(1);
+
+      await rm(dir, { recursive: true, force: true });
+    });
+
+    it("makes a plugin's logger available after onStart for later requests", async () => {
+      let requestHandler: (() => void) | null = null;
+      let requestLogger: Logger | null = null;
+      let loggerAtMount: Logger | null = null;
+
+      engine = createEngine({
+        automationsDir: fixturesDir,
+        logger,
+        config: {
+          httpServer: { port: 18082, token: "secret" },
+          state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+          deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+          deviceState: DEVICE_STATE_DISABLED,
+        },
+        services: {
+          probe: {
+            serviceKey: "probe",
+            registerRoutes: () => {
+              // Mounted in step 3, before the logger is supplied in onStart.
+              loggerAtMount = requestLogger;
+              requestHandler = () => {
+                if (!requestLogger) throw new Error("logger was not set in onStart");
+                requestLogger.info("request handled");
+              };
+            },
+            onStart: async (context) => {
+              requestLogger = context.logger;
+            },
+          } satisfies ServicePlugin,
+        },
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() => Promise.resolve());
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+
+      const startSpy = spyOn(HttpServer.prototype, "start").mockImplementation(() => {});
+      try {
+        await engine.start();
+      } finally {
+        startSpy.mockRestore();
+      }
+
+      expect(loggerAtMount).toBeNull();
+      expect(requestHandler).not.toBeNull();
+      expect(requestLogger).not.toBeNull();
+      expect((requestLogger as Logger).bindings().service).toBe("probe");
+      expect(() => requestHandler?.()).not.toThrow();
+    });
+  });
+
+  // ── Shutdown sequence ──────────────────────────────────────────────────
+
+  describe("shutdown sequence", () => {
+    it("unmarks the HTTP server first and stops cron and HTTP last during shutdown", async () => {
+      const order: string[] = [];
+      engine = createEngine({
+        automationsDir: fixturesDir,
+        logger,
+        config: {
+          httpServer: { port: 18083, token: "secret" },
+          state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+          deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+          deviceState: DEVICE_STATE_DISABLED,
+        },
+      });
+      (engine.mqtt as { connect: unknown }).connect = mock(() => Promise.resolve());
+      (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+
+      const startSpy = spyOn(HttpServer.prototype, "start").mockImplementation(() => {});
+      const engineStartedSpy = spyOn(HttpServer.prototype, "setEngineStarted").mockImplementation(
+        (started: boolean) => {
+          if (!started) order.push("unmark-http-started");
+        },
+      );
+      const stopSpy = spyOn(HttpServer.prototype, "stop").mockImplementation(() => {
+        order.push("stop-http");
+      });
+      const cronStopSpy = spyOn(CronScheduler.prototype, "stopAll").mockImplementation(() => {
+        order.push("stop-cron");
+      });
+
+      try {
+        await engine.start();
+
+        engine.manager.stopAll = mock(() => {
+          order.push("stop-automations");
+          return Promise.resolve();
+        });
+        engine.energy.stop = mock(() => {
+          order.push("stop-energy-aggregator");
+        });
+        engine.devices.stop = mock(() => {
+          order.push("stop-device-sources");
+          return Promise.resolve();
+        });
+        engine.services.stopAll = mock(() => {
+          order.push("stop-service-plugins");
+          return Promise.resolve();
+        });
+        engine.state.flush = mock(() => {
+          order.push("save-state");
+          return Promise.resolve();
+        });
+        engine.mqtt.disconnect = mock(() => {
+          order.push("disconnect-mqtt");
+          return Promise.resolve();
+        });
+
+        await engine.stop();
+      } finally {
+        startSpy.mockRestore();
+        engineStartedSpy.mockRestore();
+        stopSpy.mockRestore();
+        cronStopSpy.mockRestore();
+      }
+
+      expect(order).toEqual([
+        "unmark-http-started",
+        "stop-automations",
+        "stop-cron",
+        "stop-energy-aggregator",
+        "stop-device-sources",
+        "stop-service-plugins",
+        "save-state",
+        "disconnect-mqtt",
+        "stop-http",
+      ]);
+    });
+
+    it("cancels a polled source's refresh timer on shutdown", async () => {
+      jest.useFakeTimers();
+      try {
+        const getStatus = mock(() => Promise.resolve({ output: true, apower: 1 }));
+        const fakeShelly = {
+          getDevices: () => [{ name: "living_room_plug", type: "switch", transport: "http" }],
+          onDeviceRegistered: () => {},
+          offDeviceRegistered: () => {},
+          discoverComponents: () => Promise.resolve([]),
+          registerChannel: () => {},
+          pruneChannels: () => {},
+          clearChannelRecords: () => {},
+          getStatus,
+        } as unknown as ShellyService;
+
+        engine = createEngine({
+          automationsDir: fixturesDir,
+          logger,
+          config: {
+            httpServer: { port: 0, token: "" },
+            state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+            deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+            deviceState: DEVICE_STATE_DISABLED,
+            devices: { shellyPollMs: 1000, nanoleafPollMs: 60_000 },
+          },
+          services: { shelly: fakeShelly },
+        });
+        (engine.mqtt as { connect: unknown }).connect = mock(() => Promise.resolve());
+        (engine.mqtt as { disconnect: unknown }).disconnect = mock(() => Promise.resolve());
+
+        await engine.start();
+        await engine.stop();
+
+        const callsAtStop = getStatus.mock.calls.length;
+        jest.advanceTimersByTime(5000);
+        await Promise.resolve();
+        expect(getStatus.mock.calls.length).toBe(callsAtStop);
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 

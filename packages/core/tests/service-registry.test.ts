@@ -214,6 +214,30 @@ describe("ServiceRegistry", () => {
       expect(pluginContext.logger.bindings().service).toBe("probe");
     });
 
+    it("supplies no deviceSourcesStarted signal when the service runs outside the engine", async () => {
+      const registry = new ServiceRegistry();
+      registry.setLogger(logger);
+
+      let startedSignal: unknown = "unset";
+      let readySignal: unknown = "unset";
+      registry.register("probe", {
+        serviceKey: "probe",
+        onStart: async (context) => {
+          startedSignal = context.deviceSourcesStarted;
+        },
+        onEngineReady: async (context) => {
+          readySignal = context.deviceSourcesStarted;
+        },
+      } satisfies ServicePlugin);
+
+      const context = makeCoreContext();
+      await registry.startAll(context);
+      await registry.notifyEngineReady(context);
+
+      expect(startedSignal).toBeUndefined();
+      expect(readySignal).toBeUndefined();
+    });
+
     it("logs a timeout for a hanging onEngineReady without failing", async () => {
       const registry = new ServiceRegistry(50);
       const errorLog = mock((..._args: unknown[]) => {});
