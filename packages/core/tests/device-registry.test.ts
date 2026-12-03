@@ -1295,6 +1295,55 @@ describe("DeviceRegistry", () => {
       });
     });
 
+    it("Published data overwrites the restored snapshot", async () => {
+      const tmpFile = `/tmp/ts-ha-test-overwrite-${Date.now()}.json`;
+      const { writeFile, mkdir } = await import("node:fs/promises");
+      const { dirname } = await import("node:path");
+      await mkdir(dirname(tmpFile), { recursive: true });
+      await writeFile(
+        tmpFile,
+        JSON.stringify({
+          devices: { old_device: makeDevice("old_device") },
+          states: {},
+          groups: [makeGroup(1, "old_group")],
+        }),
+        "utf-8",
+      );
+
+      const freshMqtt = createMockMqtt();
+      const registry = new DeviceRegistry(
+        freshMqtt.mqtt,
+        { ...config, deviceRegistry: { enabled: true, persist: true, filePath: tmpFile } },
+        logger,
+        {},
+        { persist: true, filePath: tmpFile },
+      );
+      await registry.load();
+      registry.start();
+
+      // Confirm the snapshot seeded the registry before the bridge republishes.
+      expect(registry.hasDevice("old_device")).toBe(true);
+      expect(registry.getGroup(1)?.friendly_name).toBe("old_group");
+
+      freshMqtt.emit("zigbee2mqtt/bridge/devices", [makeDevice("new_device")] as unknown as Record<
+        string,
+        unknown
+      >);
+      freshMqtt.emit("zigbee2mqtt/bridge/groups", [makeGroup(2, "new_group")] as unknown as Record<
+        string,
+        unknown
+      >);
+
+      // The authoritative lists replaced the restored entries entirely.
+      expect(registry.hasDevice("old_device")).toBe(false);
+      expect(registry.hasDevice("new_device")).toBe(true);
+      expect(registry.getGroup(1)).toBeUndefined();
+      expect(registry.getGroup(2)?.friendly_name).toBe("new_group");
+
+      const { unlink } = await import("node:fs/promises");
+      await unlink(tmpFile).catch(() => {});
+    });
+
     it("save() then load() round-trips groups alongside devices", async () => {
       const tmpFile = `/tmp/ts-ha-test-groups-roundtrip-${Date.now()}.json`;
 
