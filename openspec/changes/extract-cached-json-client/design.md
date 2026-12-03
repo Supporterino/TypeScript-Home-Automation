@@ -192,11 +192,12 @@ error is thrown rather than cached, with no provider URL, path, or API key) and 
 
 Test file ownership: neither weather suite appears in any approved task's `touches`
 (2.5 lists `packages/core/src/services/**` and `cached-json-client.test.ts`). Task 2.5
-owns both suites; before implementation its `touches` must additionally list
+owns both suites; its `touches` line gains
 `packages/core/tests/weather-services.test.ts` and
-`packages/core/tests/weather-services-docs.test.ts`, and no other task may edit them.
-This reword keeps `tasks.md` exactly as approved, so the two globs are recorded here and
-in Open Questions for the factory or a reviewer to apply.
+`packages/core/tests/weather-services-docs.test.ts` and changes in no other way, and no
+other task may edit either suite. A reword must leave `tasks.md` exactly as approved
+(same ids, metadata, and task count), so this pass cannot make that metadata edit; the
+two paths are recorded here and in Open Questions for the factory or a reviewer to apply.
 
 ## Contract Changes
 
@@ -249,8 +250,10 @@ instance; a restart starts empty as before. Rollback is a code revert.
 ## Open Questions
 
 No open behavioural questions: the request fixes the scope, key schemes, TTL, error
-text, and acceptance criteria. One process item remains: task 2.5's `touches` in the
-approved `tasks.md` should also list `packages/core/tests/weather-services.test.ts` and
-`packages/core/tests/weather-services-docs.test.ts` (D7), and task 1.1's text should
-carry the narrowed `logFields` type from D1/D5. This reword keeps the task list exactly
-as approved, so both edits are left to the factory or a reviewer.
+text, and acceptance criteria. One process item remains: task 2.5's `touches` line in
+the approved `tasks.md` gains `packages/core/tests/weather-services.test.ts` and
+`packages/core/tests/weather-services-docs.test.ts`, with no other metadata change (D7),
+and task 1.1's text should carry the narrowed `logFields` type from D1/D5. Both are
+edits to the approved task list, which a reword must leave unchanged, so they need the
+factory or a reviewer to apply them outside a reword pass (for example by amending
+`tasks.md` and re-recording approval).
