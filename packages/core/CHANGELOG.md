@@ -1,5 +1,32 @@
 # @ts-ha/core
 
+## 0.8.1
+
+### Patch Changes
+
+- b6bc503: Unify the engine's ordered teardown so startup rollback and graceful stop run one
+  labelled sequence declared once, instead of two copies. A failing rollback step now
+  logs "Shutdown step failed" with its step label rather than being swallowed; the
+  remaining steps still run and the original startup error is still re-thrown.
+  Graceful persistence is unchanged — the registry save and the state and device-state
+  flushes still run from `stop()` and are still skipped on rollback. There is no public
+  API, configuration, persistence-format, or dependency change, and ordering on the
+  happy path is identical.
+- b596064: Move the duplicated response-cache steps in the Open-Meteo and OpenWeatherMap
+  services — cache lookup, URL fetch, `ok` check, provider-labelled `HTTP <status>`
+  error, and URL-free logging — onto one internal `CachedJsonClient` in
+  `packages/core/src/http/cached-json-client.ts`. The client is not exported from the
+  package barrel, so there is no public API, configuration, cache-semantics, or
+  dependency change: the 5-minute TTL, per-location cache keys, and never caching
+  errors all stay as they were.
+- 9f68d03: Consolidate the JSON file persistence lifecycle used by state, device state, and the
+  HomeKit accessory catalog into one internal `JsonFileStore` helper. No public API,
+  on-disk format, or behaviour change: load-with-backup, the coalescing write-behind
+  timer, serialized saves, atomic writes, and the `persist` opt-out are unchanged.
+- 6aedf42: Move the Zigbee device registry's load and save onto the shared internal
+  `JsonFileStore` helper. Snapshots, defaults, options, log lines, and the on-disk
+  format are unchanged, so there is no public API, configuration, or behaviour change.
+
 ## 0.8.0
 
 ### Minor Changes
