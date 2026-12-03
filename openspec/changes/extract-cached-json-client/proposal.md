@@ -11,8 +11,8 @@ leaves each provider responsible only for its URL construction and response mapp
 
 - Add an internal `CachedJsonClient` in `packages/core/src/http/cached-json-client.ts`
   that wraps the shared `HttpClient` with a string-keyed in-memory TTL cache
-  (default 5 minutes), an `ok` check that throws a provider-labelled error, and
-  debug/error logging.
+  (default 5 minutes, bounded to 100 entries with oldest-first FIFO eviction), an
+  `ok` check that throws a provider-labelled error, and debug/error logging.
 - Refactor `OpenMeteoService` and `OpenWeatherMapService` to construct and use the
   client; delete their private `cache`, `cacheTtlMs`, `fetchedAt`, `fetchData`, and
   `fetchOneCall` members. Each service keeps its URL construction and response

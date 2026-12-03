@@ -36,12 +36,15 @@ override isolation, `HTTP 500` / `HTTP 401` errors) must pass without edits.
 ### D1 — `CachedJsonClient` as a class in `packages/core/src/http/`
 
 ```ts
+const DEFAULT_MAX_ENTRIES = 100;
+
 export class CachedJsonClient {
   constructor(
     http: HttpClient,
     logger: Logger,
     providerLabel: string,
     ttlMs = 5 * 60 * 1000,
+    maxEntries = DEFAULT_MAX_ENTRIES,
   );
 
   async get<T>(key: string, url: string, logFields?: Record<string, unknown>): Promise<T>;
@@ -54,8 +57,19 @@ otherwise deletes the expired entry, calls `http.get<T>(url)`, and stores
 `response.data` on success. The map is instance-scoped, so two providers never share
 entries.
 
+The cache is bounded to `maxEntries` (default 100) so a future provider with an
+unbounded key space cannot grow it without limit. On a store, while the map is at the
+bound it deletes its oldest inserted key (Map preserves insertion order) and then
+inserts the new entry. This is plain FIFO, not a TTL- or hit-aware policy: the evicted
+entry may still be fresh, so a later call for that key refetches before the TTL elapses
+and adds an upstream request. Both weather services rely on the defaults — three
+constructor arguments — and their key space (configured/override locations × Open-Meteo
+horizons) stays far below 100, so no eviction occurs in practice and the provider tests
+are unaffected.
+
 Rejected: a separate generic cache abstraction plus a fetcher (the cache only exists to
-wrap this HTTP call); a module-level map (hidden shared state).
+wrap this HTTP call); a module-level map (hidden shared state); an unbounded map (a
+future provider with unbounded keys would leak memory).
 
 ### D2 — The caller owns the key
 
@@ -151,10 +165,14 @@ inventory, and the dependency graph are untouched; the only edge is the existing
 - **Caller-supplied log fields** → The client spreads `logFields` into its debug record.
   The weather services pass only coordinates; a future caller must not pass credentials.
   The client itself never logs the URL or key.
-- **No size bound** → The map keeps one entry per distinct key and only evicts an
-  expired entry when that key is next requested. The weather key space is small
-  (configured/override locations × horizons), so this is acceptable; a future provider
-  with unbounded keys would need an eviction policy.
+- **Bounded FIFO cache** → The map holds at most 100 entries (or the constructor's
+  `maxEntries`) and evicts the oldest inserted key when full, regardless of freshness.
+  A fresh entry can therefore be evicted before its TTL, and a later call for that key
+  refetches instead of hitting the cache, so upstream request counts can rise when a
+  provider exceeds the bound. The weather key space is small (configured/override
+  locations × horizons), so eviction is not expected today; a future provider with a
+  larger key space should size `maxEntries` deliberately or choose a TTL- or
+  hit-aware policy.
 - **Fake timers in tests** → Restore real timers in `afterEach` so later suites in the
   same process are unaffected.
 - **No retry/timeout change** → `HttpClient` defaults still apply; the client adds no
