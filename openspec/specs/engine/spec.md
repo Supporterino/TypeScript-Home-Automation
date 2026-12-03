@@ -76,12 +76,11 @@ the substrate the Zigbee device source is built over.
 
 ### Requirement: Startup Sequence (start())
 
-The system MUST execute startup in the fixed order stated in the scenarios below:
-plugin routes mount before the HTTP server listens, and the engine is marked
-started only after engine readiness has been notified. Device sources MUST start
-before automation discovery. A source that is absent or throws while starting MUST
-be omitted without failing startup. Any startup failure MUST roll back best-effort
-and re-throw. The context MUST carry a `deviceSourcesStarted` signal.
+Startup MUST follow the order in the scenarios below. An absent or failing source
+MUST NOT fail startup. Any startup failure MUST roll back through the same ordered
+teardown as `stop()`, skipping the graceful-only persistence steps, and MUST
+re-throw the original error. Rollback MUST leave the engine restartable, and the
+context MUST carry a `deviceSourcesStarted` signal.
 
 #### Scenario: Startup steps run in order
 
@@ -103,8 +102,6 @@ and re-throw. The context MUST carry a `deviceSourcesStarted` signal.
 
 - **WHEN** a service runs standalone, outside `createEngine()`
 - **THEN** its context carries no `deviceSourcesStarted` signal
-
-The system MUST roll back (best-effort cleanup) on any startup failure and re-throw the error. Rollback MUST stop any device source that was started.
 
 #### Scenario: An unconfigured source does not fail startup
 
@@ -159,39 +156,71 @@ The system MUST roll back (best-effort cleanup) on any startup failure and re-th
   the step-7 `onStart()` hook
 - **THEN** a request serviced after startup can log through that logger
 
+#### Scenario: A failed start stops device sources and disconnects MQTT
+
+- **WHEN** startup fails before completion
+- **THEN** rollback invokes the device-source stop and MQTT disconnect steps before
+  re-throwing the startup error, even when the failure happened before those
+  resources fully started
+
+#### Scenario: Rollback skips graceful-only persistence
+
+- **WHEN** startup fails and rolls back
+- **THEN** the device registry is not saved, `stateManager.flush()` is not called,
+  and the device-state store is not flushed
+
+#### Scenario: A failing rollback step is logged and isolated
+
+- **WHEN** a rollback step rejects, for example stopping the device sources
+- **THEN** the error is logged as `"Shutdown step failed"` with the step label
+  `"stop-device-sources"`, the remaining rollback steps still run, and the original
+  startup error is re-thrown
+
+#### Scenario: A rolled-back engine is restartable
+
+- **WHEN** startup fails, rolls back, and `start()` is called again
+- **THEN** the second start runs the full startup sequence instead of reporting that
+  the engine is already started
+
 ### Requirement: Shutdown Sequence (stop())
 
-The system MUST execute shutdown in this order:
+Shutdown MUST run through one ordered teardown sequence declared once and shared
+with startup rollback; startup rollback MUST skip the graceful-only persistence
+steps. A stopped source MUST cancel its poll timers and release its subscriptions.
+Each step MUST be isolated: a failure MUST be caught and logged with the step label
+and MUST NOT prevent later steps. After all steps, `started` MUST be reset to
+`false`. `stop()` MUST be idempotent.
 
-1. Unmark engine as started on HTTP server
-2. Call `onStop()` on all automations (in reverse registration order)
-3. Stop all cron jobs
-4. Stop the device sources, releasing subscriptions and cancelling poll timers
-5. Call `onStop()` on all `ServicePlugin` instances
-6. Save device registry to disk (if persist enabled)
-7. Stop device registry
-8. Flush any pending state write and save state to disk (if persist enabled)
-9. Disconnect MQTT
-10. Stop HTTP server
+#### Scenario: Shutdown steps run in order
 
-Device sources are stopped after automations so that an automation's `onStop()`
-can still issue a final command, and before the services and registry they read
-from are torn down.
+- **WHEN** `stop()` runs
+- **THEN** it unmarks the engine as started on the HTTP server, stops every
+  automation as one step through `AutomationManager.stopAll()` (ordering inside
+  `stopAll()` is owned by the automations capability), stops all cron jobs, stops the
+  energy aggregator's sampling timer, stops the device sources, calls `onStop()` on
+  all `ServicePlugin` instances, saves the device registry when persistence is
+  enabled, stops the device registry, flushes pending state when persistence is
+  enabled, flushes pending device-state writes when persistence is enabled,
+  disconnects MQTT, and stops the HTTP server — in that order
 
-Stopping a source MUST cancel its poll timers and release its subscriptions, so
-that no refresh cycle survives shutdown and no listener retains a reference to a
-stopped engine.
+#### Scenario: Device sources stop after automations and before services
 
-Each step MUST be isolated: a failure (throw or rejection) in any one step MUST be caught and logged, and MUST NOT prevent the remaining steps from executing. In particular, a failure while saving state or the device registry MUST NOT prevent MQTT from disconnecting or the HTTP server from stopping.
-
-After all steps have been attempted, the system MUST reset its internal `started` flag to `false` (even if one or more steps failed), so the engine does not remain in a permanently "started" state after a partial teardown.
-
-The system MUST be idempotent — calling `stop()` when not started is a no-op.
+- **WHEN** `stop()` reaches the device-source step
+- **THEN** every automation's `onStop()` has run and the service plugins and device
+  registry are still running, so a final device command is still deliverable
 
 #### Scenario: A failing teardown step does not block the rest
 
-- **WHEN** `stop()` runs and an intermediate step (e.g. saving state) throws
-- **THEN** the error is logged, MQTT is still disconnected, the HTTP server is still stopped, and `started` is reset to `false`
+- **WHEN** `stop()` runs and `stateManager.flush()` rejects
+- **THEN** the failure is logged as `"Shutdown step failed"` with the step label
+  `"save-state"`, MQTT is still disconnected, the HTTP server is still stopped, and
+  `started` is reset to `false`
+
+#### Scenario: A pending state flush precedes MQTT disconnect
+
+- **WHEN** `stop()` runs and `stateManager.flush()` settles
+- **THEN** the flush completes before `mqtt.disconnect()` is called, so a pending
+  coalesced write is not lost by disconnecting first
 
 #### Scenario: Stop remains idempotent
 
