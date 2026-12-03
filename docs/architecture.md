@@ -146,7 +146,7 @@ pruned when a device drops out of enumeration (design.md D5). Configured via
 
 ### `HttpClient`
 
-A simple wrapper around the global `fetch` with structured pino logging of every request and response. Shared across all services that need HTTP.
+A simple wrapper around the global `fetch` with structured pino logging of every request and response. Shared across all services that need HTTP. The weather providers layer the internal `CachedJsonClient` over it — an in-memory, 5-minute TTL cache of parsed JSON responses.
 
 ### `HomekitService`
 

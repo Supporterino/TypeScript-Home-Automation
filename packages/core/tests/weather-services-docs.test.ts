@@ -68,4 +68,10 @@ describe("weather caching documentation", () => {
       "| `packages/core/src/http/` | `cached-json-client.ts`, `http-server.ts`, `http-client.ts` |",
     );
   });
+
+  it("names the internal CachedJsonClient in the HttpClient note", async () => {
+    const architecture = await readDoc("docs/architecture.md");
+
+    expect(architecture).toContain("`CachedJsonClient`");
+  });
 });
