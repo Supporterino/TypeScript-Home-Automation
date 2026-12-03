@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, jest, mock } from "bun:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import pino, { type Logger } from "pino";
 import { Automation, type Trigger } from "../src/automation.js";
@@ -1434,5 +1434,18 @@ export default class extends Automation {
         jest.useRealTimers();
       }
     });
+  });
+
+  it("scopes the unified engine teardown changeset to @ts-ha/core", async () => {
+    const changesetPath = join(import.meta.dir, "../../../.changeset/bold-engines-teardown.md");
+    // `changeset version` deletes the file after folding its summary into the changelog.
+    try {
+      await stat(changesetPath);
+    } catch {
+      return;
+    }
+    const contents = await readFile(changesetPath, "utf-8");
+    const frontMatter = /^---\n([\s\S]*?)\n---\n/.exec(contents);
+    expect(frontMatter?.[1]?.trim()).toBe('"@ts-ha/core": patch');
   });
 });
