@@ -6,6 +6,18 @@ import { capabilitySchema } from "../src/capabilities-schema.js";
 
 const SRC_DIR = join(import.meta.dir, "..", "src");
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function readString(container: Record<string, unknown>, key: string): string {
+  const value = container[key];
+  if (typeof value !== "string") {
+    throw new Error(`expected a string at ${key}`);
+  }
+  return value;
+}
+
 function minimalCapability(overrides: Partial<Capability> = {}): Capability {
   return {
     kind: "switch",
@@ -177,6 +189,31 @@ describe("capabilitySchema", () => {
   it("resolves the subpath under the development condition", async () => {
     const mod = await import("@ts-ha/shared/capabilities-schema");
     expect(typeof mod.capabilitySchema.safeParse).toBe("function");
+  });
+
+  it("maps the subpath development source to the built package files", async () => {
+    const manifest: unknown = JSON.parse(
+      await readFile(join(import.meta.dir, "..", "package.json"), "utf8"),
+    );
+    if (!isRecord(manifest) || !isRecord(manifest.exports)) {
+      throw new Error("package.json has no exports map");
+    }
+    const entry = manifest.exports["./capabilities-schema"];
+    if (!isRecord(entry)) {
+      throw new Error("package.json has no ./capabilities-schema export");
+    }
+    const development = entry.development;
+    if (!isRecord(development)) {
+      throw new Error("the ./capabilities-schema export has no development condition");
+    }
+
+    expect(readString(development, "types")).toBe("./src/capabilities-schema.ts");
+    const source = readString(development, "import");
+    expect(source).toBe("./src/capabilities-schema.ts");
+
+    const built = source.replace(/^\.\/src\//, "./dist/").replace(/\.ts$/, "");
+    expect(readString(entry, "types")).toBe(`${built}.d.ts`);
+    expect(readString(entry, "import")).toBe(`${built}.js`);
   });
 
   it("stays off the root barrel", async () => {
