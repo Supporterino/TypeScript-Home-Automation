@@ -29,7 +29,7 @@ describe("wireStateEvents", () => {
     ]);
   });
 
-  it("coerces a truthy non-boolean automation flag to enabled: true", () => {
+  it("maps an automation enabled flag to the automation category and coerces non-boolean values with Boolean", () => {
     state.setInternal("$internal:automation-enabled:my-automation", 1);
 
     expect(received).toEqual([{ category: "automation", name: "my-automation", enabled: true }]);
