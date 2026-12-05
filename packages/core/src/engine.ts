@@ -1,7 +1,7 @@
 import type { NotificationService } from "@ts-ha/shared/types/notification";
 import type { WeatherService } from "@ts-ha/shared/types/weather";
 import pino, { type Logger, multistream } from "pino";
-import { AUTOMATION_ENABLED_PREFIX, AutomationManager } from "./automation-manager.js";
+import { AutomationManager } from "./automation-manager.js";
 import { type Config, loadConfig } from "./config.js";
 import { AggregateDeviceSource } from "./device-sources/aggregate.js";
 import { wireDeviceEvents } from "./device-sources/device-event-bridge.js";
@@ -17,11 +17,12 @@ import { ZigbeeDeviceSource } from "./device-sources/zigbee-source.js";
 import { DeviceVisibility } from "./device-visibility.js";
 import { EnergyAggregator } from "./energy/energy-aggregator.js";
 import { EventBus } from "./events/event-bus.js";
+import { wireStateEvents } from "./events/state-events.js";
 import { HttpClient } from "./http/http-client.js";
 import { HttpServer } from "./http/http-server.js";
 import { LogBuffer } from "./logging/log-buffer.js";
 import { MqttService } from "./mqtt/mqtt-service.js";
-import { ROOM_ASSIGNMENT_PREFIX, ROOM_PREFIX, type Room, RoomManager } from "./room-manager.js";
+import { RoomManager } from "./room-manager.js";
 import { CronScheduler } from "./scheduling/cron-scheduler.js";
 import type { HomekitService } from "./services/homekit-service.js";
 import type { NanoleafService } from "./services/nanoleaf-service.js";
@@ -33,12 +34,8 @@ import type {
   ShellyServiceContext,
   ShellyServiceFactory,
 } from "./services/shelly-service.js";
-import {
-  isReservedStateKey,
-  StateManager,
-  type StateManagerOptions,
-} from "./state/state-manager.js";
-import { WALL_PREFIX, WallManager } from "./wall-manager.js";
+import { StateManager, type StateManagerOptions } from "./state/state-manager.js";
+import { WallManager } from "./wall-manager.js";
 import {
   type DeviceNiceNames,
   DeviceRegistry,
@@ -280,38 +277,7 @@ export function createEngine(options: EngineOptions): Engine {
 
   // Route every state mutation to exactly one typed category; reserved keys are
   // mapped by namespace, and every other reserved key is excluded from the stream.
-  stateManager.onAnyChange((key, newValue, oldValue) => {
-    if (key.startsWith(AUTOMATION_ENABLED_PREFIX)) {
-      const name = key.slice(AUTOMATION_ENABLED_PREFIX.length);
-      eventBus.emit({ category: "automation", name, enabled: Boolean(newValue) });
-      return;
-    }
-    if (key.startsWith(ROOM_PREFIX)) {
-      const id = key.slice(ROOM_PREFIX.length);
-      eventBus.emit({ category: "room", id, room: (newValue as Room | undefined) ?? null });
-      return;
-    }
-    if (key.startsWith(ROOM_ASSIGNMENT_PREFIX)) {
-      const qualifiedId = key.slice(ROOM_ASSIGNMENT_PREFIX.length);
-      eventBus.emit({
-        category: "room_membership",
-        qualifiedId,
-        roomId: (newValue as string | undefined) ?? null,
-      });
-      return;
-    }
-    if (key.startsWith(WALL_PREFIX)) {
-      const name = key.slice(WALL_PREFIX.length);
-      const kind =
-        oldValue === undefined ? "created" : newValue === undefined ? "deleted" : "updated";
-      eventBus.emit({ category: "wall", name, kind });
-      return;
-    }
-    if (isReservedStateKey(key)) {
-      return;
-    }
-    eventBus.emit({ category: "state", key, value: newValue, previous: oldValue });
-  });
+  wireStateEvents(stateManager, eventBus);
 
   // Readiness category: recomputed from MQTT connectivity and whether the
   // engine has finished starting, and emitted only when it actually changes.

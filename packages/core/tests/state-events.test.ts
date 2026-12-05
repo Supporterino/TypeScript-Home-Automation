@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import pino from "pino";
+import { createEngine } from "../src/engine.js";
 import { EventBus, type StreamEvent } from "../src/events/event-bus.js";
 import { wireStateEvents } from "../src/events/state-events.js";
 import { StateManager } from "../src/state/state-manager.js";
@@ -145,5 +146,40 @@ describe("wireStateEvents", () => {
     expect(source).not.toContain("export const ROOM_ASSIGNMENT_PREFIX");
     expect(source).not.toContain("export const WALL_PREFIX");
     expect(source).not.toContain("export function isReservedStateKey");
+  });
+
+  it("installs the state event wiring eagerly when the engine is created", () => {
+    const engine = createEngine({
+      automationsDir: new URL("./fixtures/empty", import.meta.url).pathname,
+      logger,
+      config: {
+        httpServer: { port: 0, token: "" },
+        state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+        deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
+        deviceState: { persist: false, filePath: "./device-state.json", flushIntervalMs: 1000 },
+      },
+    });
+    const received: StreamEvent[] = [];
+    engine.events.subscribe((event) => received.push(event));
+
+    engine.state.set("night_mode", true);
+
+    expect(received).toEqual([
+      { category: "state", key: "night_mode", value: true, previous: undefined },
+    ]);
+  });
+
+  it("delegates the engine's state event mapping to the helper", () => {
+    const source = readFileSync(new URL("../src/engine.ts", import.meta.url), "utf8");
+    const call = "wireStateEvents(stateManager, eventBus);";
+
+    expect(source.split(call)).toHaveLength(2);
+    expect(source.indexOf(call)).toBeLessThan(source.indexOf("let lastReadiness"));
+    expect(source).not.toContain("AUTOMATION_ENABLED_PREFIX");
+    expect(source).not.toContain("ROOM_PREFIX");
+    expect(source).not.toContain("ROOM_ASSIGNMENT_PREFIX");
+    expect(source).not.toContain("WALL_PREFIX");
+    expect(source).not.toContain("isReservedStateKey");
+    expect(source).not.toContain("onAnyChange");
   });
 });
