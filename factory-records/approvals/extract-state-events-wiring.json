@@ -1,0 +1,15 @@
+{
+  "changeId": "extract-state-events-wiring",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "1b9be7776e509e8844490f5f8de6cd11efc55c9d",
+  "hash": "439ffb5349e8c6c10aa210261e87e1f135dd97dff4640fd5fb26da03b0dfa8ad",
+  "approvedAt": "2026-12-05T12:25:13.149Z",
+  "history": [
+    {
+      "hash": "0f4d3ca85fd8a7a3d970bc99e2db76403fe63d37f37d3ba7b465bbb8ae78848d",
+      "specCommit": "eef3b48b9b39960a05e1125a7995148a89410b1c",
+      "at": "2026-12-05T11:49:20.868Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
