@@ -992,6 +992,18 @@ describe("createEngine", () => {
       expect(received).toEqual([{ category: "automation", name: "my-automation", enabled: false }]);
     });
 
+    it("emits no event for an unmapped reserved key written through the internal path", async () => {
+      engine = createTestEngine();
+      await engine.start();
+
+      const received: unknown[] = [];
+      engine.events.subscribe((e) => received.push(e));
+
+      engine.state.setInternal("$internal:hidden:zigbee:0xaaa", true);
+
+      expect(received).toEqual([]);
+    });
+
     it("emits a readiness category event when the engine finishes starting", async () => {
       engine = createTestEngine();
       // The mocked connect() never flips the real MqttService's internal
