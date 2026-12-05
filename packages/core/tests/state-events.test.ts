@@ -141,11 +141,13 @@ describe("wireStateEvents", () => {
     expect(source).toContain("ROOM_ASSIGNMENT_PREFIX");
     expect(source).toContain("WALL_PREFIX");
     expect(source).toContain("isReservedStateKey");
-    expect(source).not.toContain("export const AUTOMATION_ENABLED_PREFIX");
-    expect(source).not.toContain("export const ROOM_PREFIX");
-    expect(source).not.toContain("export const ROOM_ASSIGNMENT_PREFIX");
-    expect(source).not.toContain("export const WALL_PREFIX");
-    expect(source).not.toContain("export function isReservedStateKey");
+    expect(source).toContain('from "../automation-manager.js"');
+    expect(source).toContain('from "../room-manager.js"');
+    expect(source).toContain('from "../wall-manager.js"');
+    expect(source).toContain('from "../state/state-manager.js"');
+    expect(source).not.toMatch(
+      /\b(?:const|let|function)\s+(?:AUTOMATION_ENABLED_PREFIX|ROOM_PREFIX|ROOM_ASSIGNMENT_PREFIX|WALL_PREFIX|isReservedStateKey)\b/,
+    );
   });
 
   it("installs the state event wiring eagerly when the engine is created", () => {
