@@ -232,6 +232,29 @@ describe("HomekitAccessoryCatalog persistence", () => {
     expect(warning?.dropped).toBe(2);
   });
 
+  it("A malformed capability is skipped and the rest load", async () => {
+    const capturing = makeCapturingLogger();
+    const valid = makeEntry();
+    await writeCatalog(filePath, [
+      valid,
+      {
+        ...makeEntry({ qualifiedId: "shelly:bad-caps" }),
+        capabilities: [{ kind: "switch" }],
+      },
+    ]);
+
+    const catalog = new HomekitAccessoryCatalog(capturing.logger, filePath);
+    await catalog.load();
+
+    expect(catalog.entries()).toEqual([valid]);
+    const warning = capturing.records.find(
+      (record) =>
+        record.msg ===
+        "Skipping malformed HomeKit accessory catalog entries — starting without them",
+    );
+    expect(warning?.dropped).toBe(1);
+  });
+
   it("restores nested feature capabilities and unknown keys unchanged", async () => {
     const persistedCapability = {
       kind: "composite",
