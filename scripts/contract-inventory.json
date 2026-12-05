@@ -38,6 +38,12 @@
       "consumers": ["webUi", "cli"]
     },
     {
+      "name": "capabilitySchema",
+      "kind": "const",
+      "definedIn": "packages/shared/src/capabilities-schema.ts",
+      "consumers": ["core"]
+    },
+    {
       "name": "SESSION_COOKIE",
       "kind": "const",
       "definedIn": "packages/shared/src/constants.ts",
