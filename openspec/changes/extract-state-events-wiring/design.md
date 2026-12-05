@@ -26,7 +26,11 @@ exactly what the wall kind derivation relies on.
 
 The endpoint suites `packages/core/tests/engine.test.ts` (state and automation at
 `:965-993`, room and membership at `:1664-1731`, wall at `:1776-1819`) assert the
-payloads end to end today. They are the regression proof and stay unchanged.
+payloads end to end today. Those existing assertions are the regression proof and stay
+unchanged. One sibling case is added for an unmapped reserved key written through
+`setInternal` (`:995-1005`): it is deliberately redundant with the unit suite and with
+the wall assertion at `:1788-1819`, and exists because the repo's `test:affected` gate
+treats a changeset-only diff as a failing test filter.
 
 ## Goals / Non-Goals
 
@@ -157,7 +161,15 @@ existing `core` → `shared`.
 
 - **Payload drift** → The test asserts whole objects, so renaming `previous` to
   `oldValue`, dropping `Boolean`, or changing a `null` fallback fails. The end-to-end
-  `engine.test.ts` assertions cover the same payloads through a real engine.
+  `engine.test.ts` assertions cover the same payloads through a real engine, and the
+  added suppression case is intentionally redundant coverage.
+- **Engine test file changed** → The diff adds one case to
+  `packages/core/tests/engine.test.ts` (`:995-1005`), a file that task 3.1's declared
+  `touches` does not name; it is test-only and leaves every existing assertion
+  untouched. This reword keeps `tasks.md` exactly as approved, so the metadata gap is
+  reported here instead of fixed. If reviewers prefer no unexpected test-file change,
+  the added case is redundant with `:1788-1819` and can be dropped without touching
+  production code or the unit suite.
 - **Reserved writes in tests** → Tests must use `setInternal`/`deleteInternal`; the
   public API throws on `$internal:*`. Using it would produce a throw, not a missing
   event, so the failure is obvious.

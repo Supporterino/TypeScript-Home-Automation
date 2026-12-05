@@ -27,6 +27,9 @@ category contract unit-testable while keeping the emitted events identical.
   (`persist: false`) and an `EventBus`: one event per category, the three wall kinds,
   suppression of an unmapped reserved key, the returned unsubscribe stopping delivery,
   and another global listener surviving that unsubscribe.
+- Add one engine-level unmapped-reserved-key suppression case to
+  `packages/core/tests/engine.test.ts`, leaving every existing assertion in that file
+  unchanged.
 - Add a patch Changeset for `@ts-ha/core`.
 
 ## Capabilities
@@ -48,9 +51,10 @@ category contract stays with `realtime-events`.
 - Code: new `packages/core/src/events/state-events.ts`; `packages/core/src/engine.ts`
   replaces the inline block and trims the imports it made unused. The namespace
   prefixes are imported from their existing declaration sites, not re-declared.
-- Tests: new `packages/core/tests/state-events.test.ts`. The existing
-  `packages/core/tests/engine.test.ts`, `event-stream.test.ts`, `http-server.test.ts`,
-  and `event-bus.test.ts` stay unchanged and keep passing as the end-to-end regression
+- Tests: new `packages/core/tests/state-events.test.ts`, plus the engine-level
+  suppression case above in `packages/core/tests/engine.test.ts`. Every existing
+  assertion in that file, and in `event-stream.test.ts`, `http-server.test.ts`, and
+  `event-bus.test.ts`, stays unchanged and keeps passing as the end-to-end regression
   proof.
 - Docs: none. The mapping is not described in `docs/`, and no user-facing behaviour
   changes.
