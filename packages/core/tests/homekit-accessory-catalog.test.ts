@@ -232,6 +232,42 @@ describe("HomekitAccessoryCatalog persistence", () => {
     expect(warning?.dropped).toBe(2);
   });
 
+  it("restores nested feature capabilities and unknown keys unchanged", async () => {
+    const persistedCapability = {
+      kind: "composite",
+      access: { readable: true, writable: false },
+      valueType: "composite",
+      vendorRank: 7, // unknown top-level capability key
+      features: [
+        {
+          kind: "numeric",
+          property: "power",
+          access: { readable: true, writable: false },
+          valueType: "numeric",
+          range: { min: 0, max: 100 },
+        },
+        {
+          kind: "boolean",
+          property: "on",
+          access: { readable: true, writable: true },
+          valueType: "boolean",
+          vendorFlag: "kept", // unknown nested key
+        },
+      ],
+    } satisfies Capability & Record<string, unknown>;
+    const entry = makeEntry({ capabilities: [persistedCapability] });
+    await writeCatalog(filePath, [entry]);
+
+    const catalog = new HomekitAccessoryCatalog(logger, filePath);
+    await catalog.load();
+
+    const restored = catalog.get("shelly:plug");
+    expect(restored?.capabilities).toEqual([persistedCapability]);
+    expect(capabilityFingerprint(restored?.capabilities ?? [])).toBe(
+      capabilityFingerprint([persistedCapability]),
+    );
+  });
+
   it("skips an entry whose uuid is not a valid UUID", async () => {
     const capturing = makeCapturingLogger();
     const valid = makeEntry({ qualifiedId: "shelly:lamp", id: "lamp", uuid: UUID_LAMP });

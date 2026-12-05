@@ -10,7 +10,8 @@
  * therefore the identifiers — stable across a cold start with no live enumeration,
  * and reusing the persisted UUID freezes identity even if seed derivation changes.
  */
-import type { Capability, CapabilityValueType } from "@ts-ha/shared";
+import type { Capability } from "@ts-ha/shared";
+import { capabilitySchema } from "@ts-ha/shared/capabilities-schema";
 import type { Logger } from "pino";
 import type { DeviceSourceStatus } from "../device-sources/aggregate.js";
 import type { DeviceDescriptor } from "../device-sources/device-source.js";
@@ -41,16 +42,6 @@ const MS_PER_DAY = 86_400_000;
  * load of that native module.
  */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const CAPABILITY_VALUE_TYPES: readonly CapabilityValueType[] = [
-  "boolean",
-  "numeric",
-  "enum",
-  "text",
-  "composite",
-  "list",
-  "unknown",
-];
 
 /**
  * One catalogued accessory: everything needed to rebuild the same HAP accessory
@@ -418,57 +409,6 @@ function isCatalogEntry(value: unknown): value is CatalogEntry {
     typeof value.lastSeenAt === "number" &&
     Number.isFinite(value.lastSeenAt) &&
     Array.isArray(value.capabilities) &&
-    value.capabilities.every((capability) => isPersistedCapability(capability))
+    value.capabilities.every((capability) => capabilitySchema.safeParse(capability).success)
   );
-}
-
-/** Structural guard for one persisted capability, including its nested features. */
-function isPersistedCapability(value: unknown): value is Capability {
-  if (!isPlainObject(value)) return false;
-  if (typeof value.kind !== "string") return false;
-  if (!isCapabilityValueType(value.valueType)) return false;
-  if (!isPlainObject(value.access)) return false;
-  if (typeof value.access.readable !== "boolean") return false;
-  if (typeof value.access.writable !== "boolean") return false;
-
-  if (value.name !== undefined && typeof value.name !== "string") return false;
-  if (value.property !== undefined && typeof value.property !== "string") return false;
-  if (value.unit !== undefined && typeof value.unit !== "string") return false;
-  if (value.step !== undefined && typeof value.step !== "number") return false;
-
-  if (value.range !== undefined) {
-    if (!isPlainObject(value.range)) return false;
-    if (value.range.min !== undefined && typeof value.range.min !== "number") return false;
-    if (value.range.max !== undefined && typeof value.range.max !== "number") return false;
-  }
-
-  if (value.permittedValues !== undefined) {
-    if (!Array.isArray(value.permittedValues)) return false;
-    if (
-      !value.permittedValues.every((item) => typeof item === "string" || typeof item === "number")
-    ) {
-      return false;
-    }
-  }
-
-  if (value.features !== undefined) {
-    if (!Array.isArray(value.features)) return false;
-    if (!value.features.every((feature) => isPersistedCapability(feature))) return false;
-  }
-
-  return isOnOffValue(value.valueOn) && isOnOffValue(value.valueOff);
-}
-
-/** A capability's on/off encoding, when it declares one. */
-function isOnOffValue(value: unknown): boolean {
-  return (
-    value === undefined ||
-    typeof value === "boolean" ||
-    typeof value === "number" ||
-    typeof value === "string"
-  );
-}
-
-function isCapabilityValueType(value: unknown): value is CapabilityValueType {
-  return CAPABILITY_VALUE_TYPES.some((type) => type === value);
 }
