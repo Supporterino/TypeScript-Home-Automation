@@ -23,6 +23,14 @@
       "types": "./dist/types/index.d.ts",
       "import": "./dist/types/index.js"
     },
+    "./capabilities-schema": {
+      "development": {
+        "types": "./src/capabilities-schema.ts",
+        "import": "./src/capabilities-schema.ts"
+      },
+      "types": "./dist/capabilities-schema.d.ts",
+      "import": "./dist/capabilities-schema.js"
+    },
     "./wall-schema": {
       "development": {
         "types": "./src/wall-schema.ts",
