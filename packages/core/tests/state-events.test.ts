@@ -29,7 +29,7 @@ describe("wireStateEvents", () => {
     ]);
   });
 
-  it("maps an automation enabled flag to one automation event", () => {
+  it("coerces a truthy non-boolean automation flag to enabled: true", () => {
     state.setInternal("$internal:automation-enabled:my-automation", 1);
 
     expect(received).toEqual([{ category: "automation", name: "my-automation", enabled: true }]);
@@ -71,7 +71,7 @@ describe("wireStateEvents", () => {
     ]);
   });
 
-  it("marks a first wall write as created", () => {
+  it("maps a wall profile to the wall category and marks a first write created", () => {
     state.setInternal("$internal:wall:living-room", { profile: 1 });
 
     expect(received).toEqual([{ category: "wall", name: "living-room", kind: "created" }]);
