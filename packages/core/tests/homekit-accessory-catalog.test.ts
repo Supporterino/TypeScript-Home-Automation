@@ -606,3 +606,29 @@ describe("capabilityFingerprint()", () => {
     );
   });
 });
+
+describe("HomekitAccessoryCatalog capability validation", () => {
+  const CATALOG_SOURCE = new URL("../src/services/homekit-accessory-catalog.ts", import.meta.url);
+
+  it("Core imports rather than declares the schema", async () => {
+    const source = await readFile(CATALOG_SOURCE, "utf-8");
+
+    expect(source).toMatch(
+      /import\s*\{[^}]*\bcapabilitySchema\b[^}]*\}\s*from\s*"@ts-ha\/shared\/capabilities-schema"/,
+    );
+    expect(source).not.toMatch(/\b(?:const|let|function)\s+capabilitySchema\b/);
+  });
+
+  it("The hand-rolled validator is gone", async () => {
+    const source = await readFile(CATALOG_SOURCE, "utf-8");
+
+    for (const removed of [
+      "isPersistedCapability",
+      "isOnOffValue",
+      "isCapabilityValueType",
+      "CAPABILITY_VALUE_TYPES",
+    ]) {
+      expect(source).not.toContain(removed);
+    }
+  });
+});
