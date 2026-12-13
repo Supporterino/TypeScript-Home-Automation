@@ -2,7 +2,7 @@ import type { DeviceDescriptor } from "@ts-ha/shared";
 import { type DebugClient, httpStatusOf } from "../client.js";
 import { parseCommandValue } from "../command-value.js";
 import { projectDeviceRows } from "../device-rows.js";
-import { formatDevice, formatTable, formatValue } from "../format.js";
+import { formatDevice, formatTable, formatValue, outputJson } from "../format.js";
 import { resolveDeviceOrExit } from "./device-lookup.js";
 
 /**
@@ -11,10 +11,7 @@ import { resolveDeviceOrExit } from "./device-lookup.js";
 export async function listDevices(client: DebugClient, json: boolean): Promise<void> {
   const catalog = await client.getDeviceCatalog();
 
-  if (json) {
-    console.log(JSON.stringify(catalog, null, 2));
-    return;
-  }
+  if (outputJson(json, catalog)) return;
 
   if (catalog.devices.length === 0) {
     console.log("No devices tracked yet.");
@@ -40,10 +37,7 @@ export async function getDevice(client: DebugClient, query: string, json: boolea
   const device = await resolveDeviceOrExit(client, query);
   const full = await client.getDevice(device.qualifiedId);
 
-  if (json) {
-    console.log(JSON.stringify(full, null, 2));
-    return;
-  }
+  if (outputJson(json, full)) return;
 
   console.log(formatDevice(full));
 }
@@ -64,10 +58,7 @@ export async function sendDeviceCommand(
 
   try {
     const result = await client.sendDeviceCommand(device.qualifiedId, { [property]: value });
-    if (json) {
-      console.log(JSON.stringify(result, null, 2));
-      return;
-    }
+    if (outputJson(json, result)) return;
     console.log(
       `Commanded "${device.displayName}" (${device.qualifiedId}): ${property} = ${formatValue(value)}`,
     );
@@ -86,10 +77,7 @@ export async function setDeviceHidden(
   const device = await resolveDeviceOrExit(client, query);
   const result = await client.setDeviceHidden(device.qualifiedId, hidden);
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   console.log(`"${device.displayName}" is now ${result.hidden ? "hidden" : "visible"}.`);
 }
@@ -104,10 +92,7 @@ export async function assignDeviceRoom(
   const device = await resolveDeviceOrExit(client, query);
   const result = await client.assignDeviceRoom(device.qualifiedId, roomId);
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   console.log(`Assigned "${device.displayName}" to room ${result.roomId}.`);
 }
@@ -121,10 +106,7 @@ export async function unassignDeviceRoom(
   const device = await resolveDeviceOrExit(client, query);
   const result = await client.unassignDeviceRoom(device.qualifiedId);
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   console.log(`Unassigned "${device.displayName}".`);
 }

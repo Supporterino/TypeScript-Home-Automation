@@ -2,6 +2,7 @@ import type { DebugClient } from "../client.js";
 import {
   formatTable,
   formatTrigger,
+  outputJson,
   summarizeTriggerContext,
   summarizeTriggers,
 } from "../format.js";
@@ -9,10 +10,7 @@ import {
 export async function listAutomations(client: DebugClient, json: boolean): Promise<void> {
   const result = await client.listAutomations();
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   if (result.count === 0) {
     console.log("No automations registered.");
@@ -35,10 +33,7 @@ export async function getAutomation(
 ): Promise<void> {
   const result = await client.getAutomation(name);
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   console.log(`Name:     ${result.name}`);
   console.log(`Enabled:  ${result.enabled}`);
@@ -72,10 +67,7 @@ export async function triggerAutomation(
 
   const result = await client.triggerAutomation(name, context);
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   console.log(`Triggered "${result.automation}" with ${result.type} context`);
 }
@@ -88,10 +80,7 @@ export async function setAutomationEnabled(
 ): Promise<void> {
   const result = await client.setAutomationEnabled(name, enabled);
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   console.log(`"${result.name}" is now ${result.enabled ? "enabled" : "disabled"}`);
 }
@@ -103,10 +92,7 @@ export async function getAutomationSource(
 ): Promise<void> {
   const result = await client.getAutomationSource(name);
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   console.log(result.source);
 }
@@ -119,10 +105,7 @@ export async function getAutomationHistory(
 ): Promise<void> {
   const result = await client.getAutomationHistory(name);
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   if (result.history.length === 0) {
     console.log(`No execution records for "${name}".`);
@@ -149,10 +132,7 @@ export async function getAutomationRelationships(
 ): Promise<void> {
   const result = await client.getAutomationRelationships(name);
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   console.log(`Name:     ${result.name}`);
 

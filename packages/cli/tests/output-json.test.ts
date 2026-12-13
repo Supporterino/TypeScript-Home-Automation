@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { outputJson } from "../src/format.js";
 
 const originalLog = console.log;
@@ -49,5 +51,22 @@ describe("outputJson", () => {
     expect(log.mock.calls).toHaveLength(1);
     const [text] = log.mock.calls[0] ?? [];
     expect(text).toBe(JSON.stringify({ count: 2 }, null, 2));
+  });
+});
+
+describe("outputJson adoption", () => {
+  it("No old JSON guard remains in the command modules", async () => {
+    // This task converts automations.ts and devices.ts; sibling tasks own the rest.
+    const sites = [
+      ["automations.ts", 7],
+      ["devices.ts", 6],
+    ] as const;
+
+    for (const [file, count] of sites) {
+      const source = await readFile(join(import.meta.dir, `../src/commands/${file}`), "utf-8");
+      expect(source).not.toContain("if (json) {");
+      const guards = source.match(/if \(outputJson\(json, [^)]+\)\) return;/g) ?? [];
+      expect(guards).toHaveLength(count);
+    }
   });
 });
