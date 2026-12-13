@@ -1,4 +1,6 @@
 import { describe, expect, it, spyOn } from "bun:test";
+import { readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
 import {
   formatLogEntry,
   formatTable,
@@ -205,5 +207,22 @@ describe("formatLogEntry", () => {
     expect(formatLogEntry({ level: 40, time: 0, msg: "" })).toContain("WARN");
     expect(formatLogEntry({ level: 50, time: 0, msg: "" })).toContain("ERROR");
     expect(formatLogEntry({ level: 60, time: 0, msg: "" })).toContain("FATAL");
+  });
+});
+
+describe("outputJson changeset", () => {
+  it("scopes the CLI outputJson changeset to @ts-ha/cli", async () => {
+    const changesetPath = join(import.meta.dir, "../../../.changeset/calm-otters-unify-output.md");
+    // `changeset version` deletes the file after folding its summary into the changelog.
+    try {
+      await stat(changesetPath);
+    } catch {
+      return;
+    }
+    const contents = await readFile(changesetPath, "utf-8");
+    const frontMatter = /^---\n([\s\S]*?)\n---\n/.exec(contents);
+    expect(frontMatter?.[1]?.trim()).toBe('"@ts-ha/cli": patch');
+    expect(contents).toContain("outputJson");
+    expect(contents).toContain("no output-byte change");
   });
 });
