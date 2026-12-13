@@ -1,9 +1,10 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import {
   formatLogEntry,
   formatTable,
   formatTrigger,
   formatValue,
+  outputJson,
   summarizeTriggers,
 } from "../src/format.js";
 
@@ -124,6 +125,42 @@ describe("formatTrigger", () => {
   it("defaults webhook methods to POST", () => {
     const result = formatTrigger({ type: "webhook", path: "hook" });
     expect(result).toBe("webhook  /hook  [POST]");
+  });
+});
+
+describe("outputJson", () => {
+  it("the helper prints pretty JSON and reports that it printed", () => {
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const value = { count: 2, devices: [{ id: "lamp", reachable: true }] };
+      expect(outputJson(true, value)).toBe(true);
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log).toHaveBeenCalledWith(JSON.stringify(value, null, 2));
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("the helper prints nothing when JSON output is off", () => {
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      expect(outputJson(false, { count: 2 })).toBe(false);
+      expect(log).not.toHaveBeenCalled();
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it("nested output keeps two-space indentation and one trailing newline", () => {
+    const log = spyOn(console, "log").mockImplementation(() => {});
+    try {
+      outputJson(true, { a: 1, b: [true, null] });
+      expect(log).toHaveBeenCalledTimes(1);
+      const [text] = log.mock.calls[0] ?? [];
+      expect(text).toBe('{\n  "a": 1,\n  "b": [\n    true,\n    null\n  ]\n}');
+    } finally {
+      log.mockRestore();
+    }
   });
 });
 

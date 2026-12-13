@@ -206,6 +206,16 @@ export function formatLogEntry(entry: {
 }
 
 /**
+ * Print a value as pretty JSON when JSON output is enabled.
+ * Returns whether it printed.
+ */
+export function outputJson(json: boolean, value: unknown): boolean {
+  if (!json) return false;
+  console.log(JSON.stringify(value, null, 2));
+  return true;
+}
+
+/**
  * Map pino numeric level to a display name.
  */
 export function levelName(level: number): string {
