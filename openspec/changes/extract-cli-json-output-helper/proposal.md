@@ -18,8 +18,10 @@ without changing a single byte of what it prints.
   `weather.ts`, and `config.ts` with `if (outputJson(json, value)) return;` — 34 call
   sites in total (rooms 8, automations 7, devices 6, walls 5, state 4, config 1,
   weather 1, energy 1, logs 1).
-- Add `packages/cli/tests/output-json.test.ts` asserting the exact printed bytes and
-  the returned boolean for both flag values.
+- Add `packages/cli/tests/output-json.test.ts` asserting the exact printed bytes and the
+  returned boolean for both flag values, that a command's `json: true` path prints once
+  with no human output, and that `outputJson` stays CLI-internal with the entry point
+  untouched.
 - Leave the three non-guard `JSON.stringify` uses alone: the config file write in
   `packages/cli/src/config.ts`, the human-readable wall config in `getWall()`
   (`packages/cli/src/commands/walls.ts`), and the compact one-JSON-per-line output in

@@ -36,10 +36,11 @@ text.
 
 #### Scenario: A command's JSON mode replaces human output
 
-- **WHEN** a command that supports `--json` is invoked with `json: true` and a value
-  with a count and rows
-- **THEN** it prints only the pretty JSON and returns before any table, summary, or
-  error message is printed
+- **WHEN** `listDevices(client, true)` from `packages/cli/src/commands/devices.ts` runs
+  against a catalog response with `console.log` mocked
+- **THEN** `console.log` is called exactly once, with text that parses to the catalog
+  object and carries no table header, separator rule, or summary line, because
+  `outputJson` returned `true` and the command returned before any human output
 
 ### Requirement: All Command JSON Guards Use The Helper
 
@@ -74,9 +75,11 @@ new dependency.
 
 #### Scenario: The helper is absent from shared and core
 
-- **WHEN** `packages/shared/src`, `packages/core/src`, the package barrels, and
-  `scripts/contract-inventory.json` are inspected
-- **THEN** none of them declares or re-exports `outputJson`
+- **WHEN** a source-reading test in `packages/cli/tests/output-json.test.ts` scans
+  `packages/shared/src`, `packages/core/src`, both package barrels, and
+  `scripts/contract-inventory.json`
+- **THEN** no file there declares or re-exports `outputJson`, the inventory has no entry
+  for it, and `guard-contracts` and `guard-deps` still pass
 
 ### Requirement: Command Interface Unchanged
 
@@ -87,9 +90,11 @@ the existing `../format.js` import.
 
 #### Scenario: The CLI entry point needs no edit
 
-- **WHEN** `packages/cli/src/index.ts` is inspected after the change
-- **THEN** it still parses `--json` once, passes it as the final argument to every
-  command handler, and the existing CLI test suite passes unchanged
+- **WHEN** a source-reading test reads `packages/cli/src/index.ts` and the existing CLI
+  test suite runs after the change
+- **THEN** the file still has its single `--json` parse branch, mentions `outputJson`
+  nowhere, and passes `json` as the final argument to every command handler, and the
+  unchanged suite passes
 
 ### Requirement: Non-Guard Serialization Unchanged
 
