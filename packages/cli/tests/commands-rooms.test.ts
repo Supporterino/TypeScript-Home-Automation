@@ -95,6 +95,16 @@ describe("rooms list/get", () => {
     expect(text).toContain("1 room");
   });
 
+  it("still emits the same JSON for a rooms listing with --json", async () => {
+    const client = createClient();
+
+    await listRooms(client, true);
+
+    const log = console.log as ReturnType<typeof mock>;
+    expect(log.mock.calls).toHaveLength(1);
+    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toEqual({ rooms, count: 1 });
+  });
+
   it("shows a room's membership", async () => {
     const client = createClient();
 
@@ -114,6 +124,17 @@ describe("rooms list/get", () => {
 
     await expect(getRoom(client, "nope", false)).rejects.toThrow("exit:1");
     expect(output(console.error as ReturnType<typeof mock>)).toContain("Room not found: nope");
+  });
+
+  it("still exits for an unknown room with --json", async () => {
+    const client = createClient();
+    process.exit = mock((code?: number) => {
+      throw new Error(`exit:${code}`);
+    }) as unknown as typeof process.exit;
+
+    await expect(getRoom(client, "nope", true)).rejects.toThrow("exit:1");
+    expect(output(console.error as ReturnType<typeof mock>)).toContain("Room not found: nope");
+    expect(calls(console.log)).toHaveLength(0);
   });
 });
 

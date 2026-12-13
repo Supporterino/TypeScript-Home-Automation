@@ -1,6 +1,6 @@
 import type { DebugClient } from "../client.js";
 import { parseCommandValue } from "../command-value.js";
-import { formatTable, formatValue } from "../format.js";
+import { formatTable, formatValue, outputJson } from "../format.js";
 import { summarizeOutcomes } from "../room-model.js";
 import { resolveDeviceOrExit } from "./device-lookup.js";
 
@@ -8,10 +8,7 @@ import { resolveDeviceOrExit } from "./device-lookup.js";
 export async function listRooms(client: DebugClient, json: boolean): Promise<void> {
   const result = await client.getRooms();
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   if (result.rooms.length === 0) {
     console.log("No rooms defined.");
@@ -36,10 +33,7 @@ export async function getRoom(client: DebugClient, id: string, json: boolean): P
     process.exit(1);
   }
 
-  if (json) {
-    console.log(JSON.stringify(room, null, 2));
-    return;
-  }
+  if (outputJson(json, room)) return;
 
   console.log(`Room:     ${room.name}`);
   console.log(`ID:       ${room.id}`);
@@ -61,10 +55,7 @@ export async function getRoom(client: DebugClient, id: string, json: boolean): P
 
 export async function createRoom(client: DebugClient, name: string, json: boolean): Promise<void> {
   const room = await client.createRoom(name);
-  if (json) {
-    console.log(JSON.stringify(room, null, 2));
-    return;
-  }
+  if (outputJson(json, room)) return;
   console.log(`Created room "${room.name}" (${room.id}).`);
 }
 
@@ -75,19 +66,13 @@ export async function renameRoom(
   json: boolean,
 ): Promise<void> {
   const room = await client.renameRoom(id, name);
-  if (json) {
-    console.log(JSON.stringify(room, null, 2));
-    return;
-  }
+  if (outputJson(json, room)) return;
   console.log(`Renamed room ${id} to "${room.name}".`);
 }
 
 export async function deleteRoom(client: DebugClient, id: string, json: boolean): Promise<void> {
   const result = await client.deleteRoom(id);
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
   console.log(`Deleted room ${result.id}.`);
 }
 
@@ -102,10 +87,7 @@ export async function sendRoomCommand(
   const value = parseCommandValue(rawValue);
   const results = await client.sendRoomCommand(id, { [property]: value });
 
-  if (json) {
-    console.log(JSON.stringify(results, null, 2));
-    return;
-  }
+  if (outputJson(json, results)) return;
 
   if (results.length === 0) {
     console.log(`Room ${id} has no members.`);
@@ -132,10 +114,7 @@ export async function assignRoom(
   const device = await resolveDeviceOrExit(client, deviceQuery);
   const result = await client.assignDeviceRoom(device.qualifiedId, roomId);
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   console.log(`Assigned "${device.displayName}" to room ${result.roomId}.`);
 }
@@ -149,10 +128,7 @@ export async function unassignRoom(
   const device = await resolveDeviceOrExit(client, deviceQuery);
   const result = await client.unassignDeviceRoom(device.qualifiedId);
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   console.log(`Unassigned "${device.displayName}".`);
 }
