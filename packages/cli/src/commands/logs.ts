@@ -1,5 +1,5 @@
 import type { DebugClient } from "../client.js";
-import { formatLogEntry } from "../format.js";
+import { formatLogEntry, outputJson } from "../format.js";
 
 export interface LogsOptions {
   automation?: string;
@@ -25,10 +25,7 @@ export async function getLogs(
     limit: options.limit ?? 50,
   });
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   if (result.count === 0) {
     console.log("No log entries found.");

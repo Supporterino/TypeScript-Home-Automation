@@ -1,6 +1,6 @@
 import type { WeatherData, WeatherUnavailable } from "@ts-ha/shared";
 import type { DebugClient } from "../client.js";
-import { formatTable, weatherUnavailableMessage } from "../format.js";
+import { formatTable, outputJson, weatherUnavailableMessage } from "../format.js";
 
 /**
  * Render weather as text. An unconfigured feature (the engine's unavailable
@@ -38,10 +38,7 @@ export function formatWeather(weather: WeatherData | WeatherUnavailable): string
 export async function showWeather(client: DebugClient, json: boolean): Promise<void> {
   const weather = await client.getWeather();
 
-  if (json) {
-    console.log(JSON.stringify(weather, null, 2));
-    return;
-  }
+  if (outputJson(json, weather)) return;
 
   console.log(formatWeather(weather));
 }

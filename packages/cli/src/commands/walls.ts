@@ -1,15 +1,12 @@
 import type { WallProfileConfig } from "@ts-ha/shared";
 import type { DebugClient } from "../client.js";
-import { formatTable } from "../format.js";
+import { formatTable, outputJson } from "../format.js";
 
 /** List wall profiles (administration only — the terminal never renders a wall). */
 export async function listWalls(client: DebugClient, json: boolean): Promise<void> {
   const result = await client.getWalls();
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   if (result.walls.length === 0) {
     console.log("No wall profiles defined.");
@@ -29,10 +26,7 @@ export async function listWalls(client: DebugClient, json: boolean): Promise<voi
 export async function getWall(client: DebugClient, name: string, json: boolean): Promise<void> {
   const wall = await client.getWall(name);
 
-  if (json) {
-    console.log(JSON.stringify(wall, null, 2));
-    return;
-  }
+  if (outputJson(json, wall)) return;
 
   console.log(`Name:     ${wall.name}`);
   console.log(`Version:  ${wall.version}`);
@@ -50,10 +44,7 @@ export async function createWall(
   const config = parseWallConfig(configJson);
   const wall = await client.createWall(name, config);
 
-  if (json) {
-    console.log(JSON.stringify(wall, null, 2));
-    return;
-  }
+  if (outputJson(json, wall)) return;
 
   console.log(`Created wall "${wall.name}" with ${wall.config.widgets.length} widget(s).`);
 }
@@ -67,10 +58,7 @@ export async function updateWall(
   const config = parseWallConfig(configJson);
   const wall = await client.updateWall(name, { config });
 
-  if (json) {
-    console.log(JSON.stringify(wall, null, 2));
-    return;
-  }
+  if (outputJson(json, wall)) return;
 
   console.log(`Updated wall "${wall.name}" (${wall.config.widgets.length} widget(s)).`);
 }
@@ -78,10 +66,7 @@ export async function updateWall(
 export async function deleteWall(client: DebugClient, name: string, json: boolean): Promise<void> {
   const result = await client.deleteWall(name);
 
-  if (json) {
-    console.log(JSON.stringify(result, null, 2));
-    return;
-  }
+  if (outputJson(json, result)) return;
 
   console.log(`Deleted wall "${result.name}".`);
 }

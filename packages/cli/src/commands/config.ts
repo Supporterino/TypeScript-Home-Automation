@@ -1,13 +1,10 @@
 import { addTarget, getConfigPath, listTargets, removeTarget, setActiveTarget } from "../config.js";
-import { formatTable } from "../format.js";
+import { formatTable, outputJson } from "../format.js";
 
 export async function listConfig(json: boolean): Promise<void> {
   const { targets, active } = await listTargets();
 
-  if (json) {
-    console.log(JSON.stringify({ targets, active }, null, 2));
-    return;
-  }
+  if (outputJson(json, { targets, active })) return;
 
   const rows = targets.map((t) => [
     t.name === active ? `* ${t.name}` : `  ${t.name}`,

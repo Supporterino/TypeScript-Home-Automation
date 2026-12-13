@@ -63,6 +63,29 @@ describe("walls list/get", () => {
   });
 });
 
+describe("walls json output", () => {
+  it("A command with --json still emits the same JSON for the walls list", async () => {
+    const client = createClient();
+    const log = console.log as ReturnType<typeof mock>;
+
+    await listWalls(client, true);
+
+    expect(log.mock.calls).toHaveLength(1);
+    const parsed: unknown = JSON.parse(String(log.mock.calls[0]?.[0]));
+    expect(parsed).toEqual({ walls: [wall], count: 1 });
+  });
+
+  it("Non-guard serialization stays direct in getWall's config print", async () => {
+    const client = createClient();
+
+    await getWall(client, "hall", false);
+
+    expect(output(console.log as ReturnType<typeof mock>)).toContain(
+      JSON.stringify(wall.config, null, 2),
+    );
+  });
+});
+
 describe("walls create/update/rm", () => {
   it("parses the config argument and creates a profile", async () => {
     const client = createClient();

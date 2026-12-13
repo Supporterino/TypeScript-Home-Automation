@@ -1,6 +1,6 @@
 import type { EnergyData } from "@ts-ha/shared";
 import type { DebugClient } from "../client.js";
-import { formatTable } from "../format.js";
+import { formatTable, outputJson } from "../format.js";
 
 /** Render the home's energy snapshot as text. */
 export function formatEnergy(energy: EnergyData): string {
@@ -32,10 +32,7 @@ export function formatEnergy(energy: EnergyData): string {
 export async function showEnergy(client: DebugClient, json: boolean): Promise<void> {
   const energy = await client.getEnergy();
 
-  if (json) {
-    console.log(JSON.stringify(energy, null, 2));
-    return;
-  }
+  if (outputJson(json, energy)) return;
 
   console.log(formatEnergy(energy));
 }
