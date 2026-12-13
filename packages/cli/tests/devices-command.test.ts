@@ -157,6 +157,34 @@ describe("listDevices", () => {
     expect(parsed.sources).toEqual(["zigbee", "shelly"]);
   });
 
+  it("A command's JSON mode replaces human output", async () => {
+    const catalog = { devices, count: 2, sources: ["zigbee", "shelly"] };
+    const client = createClient(catalog);
+    const log = console.log as ReturnType<typeof mock>;
+
+    await listDevices(client, true);
+
+    expect(log.mock.calls).toHaveLength(1);
+    const text = String(log.mock.calls[0]?.[0] ?? "");
+    const parsed: unknown = JSON.parse(text);
+    expect(parsed).toEqual(catalog);
+    expect(text).not.toContain("NAME");
+    expect(text).not.toContain("─");
+    expect(text).not.toContain("2 devices");
+  });
+
+  it("A command with --json still emits the same JSON", async () => {
+    const catalog = { devices, count: 2, sources: ["zigbee", "shelly"] };
+    const client = createClient(catalog);
+    const log = console.log as ReturnType<typeof mock>;
+
+    await listDevices(client, true);
+
+    expect(log.mock.calls).toHaveLength(1);
+    const parsed: unknown = JSON.parse(String(log.mock.calls[0]?.[0] ?? ""));
+    expect(parsed).toEqual(catalog);
+  });
+
   it("reports an empty catalog", async () => {
     const client = createClient({ devices: [], count: 0, sources: [] });
     const log = console.log as ReturnType<typeof mock>;
