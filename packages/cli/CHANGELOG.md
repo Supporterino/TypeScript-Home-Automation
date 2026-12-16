@@ -1,5 +1,15 @@
 # @ts-ha/cli
 
+## 0.2.11
+
+### Patch Changes
+
+- Updated dependencies [b6bc503]
+- Updated dependencies [b596064]
+- Updated dependencies [9f68d03]
+- Updated dependencies [6aedf42]
+  - @ts-ha/core@0.8.1
+
 ## 0.2.10
 
 ### Patch Changes
