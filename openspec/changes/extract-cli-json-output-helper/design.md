@@ -80,29 +80,45 @@ then assert:
 3. A second `true` call after a `false` call prints only once, proving the flag is the
    only switch.
 
-The existing command suites remain the parity proof and are not modified:
-`devices-command.test.ts` parses `listDevices(client, true)` output with `JSON.parse`,
-while `commands-read.test.ts` and `commands-walls.test.ts` exercise `json: false` and
-keep asserting the human output. None byte-asserts the old guard path, so the helper
-suite supplies the exact-bytes assertion and the command suites supply the
+The existing command suites are the parity proof and are extended with scenario-named
+tests, not left untouched:
+
+- `commands-rooms.test.ts` gains "still emits the same JSON for a rooms listing with
+  --json".
+- `commands-walls.test.ts` gains the "walls json output" group: JSON parity for the walls
+  list and a check that `getWall`'s human-readable config print stays direct.
+- `commands-state.test.ts` gains five JSON-parity tests (list, get, missing get, set,
+  delete) and a source check that the rooms and state modules hold no old guard or
+  `JSON.stringify`.
+- `devices-command.test.ts` gains "A command's JSON mode replaces human output" — the
+  `listDevices(client, true)` test with a mocked `console.log` proving exactly one log
+  call whose text parses to the catalog and carries no table header, separator rule, or
+  summary line — and "A command with --json still emits the same JSON", alongside its
+  existing `JSON.parse` assertion on `listDevices(client, true)` output.
+
+`commands-read.test.ts` and `format.test.ts` stay unchanged and keep exercising
+`json: false` and the human output. None of these byte-assert the old guard path, so the
+helper suite supplies the exact-bytes assertion and the command suites supply the
 semantic-parity assertion.
 
-The same file carries three further tests that name the remaining scenarios:
+The same new file carries source-reading assertions that name the remaining scenarios:
 
-4. `listDevices(client, true)` driven with a mocked `console.log` logs exactly once, the
-   logged text parses to the catalog, and no table header, separator rule, or summary
-   line is printed — the command-level proof that the helper's `true` return suppresses
-   human output. It holds both before and after the guard replacement, so it needs only
-   task 1.1.
-5. A source-reading assertion scans `packages/shared/src`, `packages/core/src`, both
+4. `outputJson` adoption: scans the nine command modules for any old `if (json)` guard
+   block and counts the `if (outputJson(json, ...)) return;` call sites against the
+   expected 34. This check needs the command-guard tasks to have landed.
+5. `outputJson` stays CLI-internal: scans `packages/shared/src`, `packages/core/src`, both
    barrels, and `scripts/contract-inventory.json` for `outputJson`, so an accidental
    contract export fails a test rather than only a review.
-6. A source-reading assertion pins `packages/cli/src/index.ts`: one `--json` parse branch,
-   no `outputJson` mention, `json` passed as the final handler argument; the unchanged CLI
-   suite covers flag parsing at runtime.
+6. `packages/cli/src/index.ts` is unchanged: one `--json` parse branch, no `outputJson`
+   mention, `json` passed as the final handler argument; the existing CLI suite covers
+   flag parsing at runtime.
+7. Non-guard serialization stays direct in `config.ts`, `getWall()`, and `printEntry`, and
+   the Changeset scopes only `@ts-ha/cli`.
 
-Items 5 and 6 reuse the file-reading style `format.test.ts` already uses; they assert
-invariants, not runtime behaviour, and touch no command signature or output.
+Items 4–7 reuse the file-reading style `format.test.ts` already uses; they assert
+invariants, not runtime behaviour, and touch no command signature or output. The
+`listDevices` JSON-mode scenario is asserted in `devices-command.test.ts`, not in
+`output-json.test.ts`.
 
 ### D6 — Release
 
@@ -123,15 +139,21 @@ edge; the only edges remain the existing `cli` → {`core`, `shared`}.
   block, and each replacement task runs the relevant command tests.
 - **No existing byte-level command test** → Existing command tests assert parsed JSON or
   human output, not the exact pretty-printed string. The new helper test covers the exact
-  bytes and the named command-level test covers JSON-mode suppression of human output;
-  the remaining command output parity rests on the unchanged tests plus the mechanical
+  bytes, and `devices-command.test.ts`'s "A command's JSON mode replaces human output"
+  covers JSON-mode suppression of human output; the remaining command output parity rests
+  on the existing tests (plus the added parity scenarios) and the mechanical
   one-expression replacement. This is the request's stated acceptance basis.
+- **Task touch lists stay frozen** → This reword cannot edit `tasks.md` metadata, so the
+  scenario-named test additions in `commands-rooms.test.ts`, `commands-walls.test.ts`,
+  `commands-state.test.ts`, and `devices-command.test.ts` are not listed in the relevant
+  command tasks' `touches` globs. Implementers should include those test files when
+  changing the command modules.
 - **Invariant scenarios are source checks** → "The helper is absent from shared and core"
   and "The CLI entry point needs no edit" are asserted by reading files, not by
   behavioural tests. They catch an accidental export or entry-point edit, but cannot
   prove runtime behaviour; `bun run check:ci` and `bun run test` remain the backstop.
-- **Uneven command coverage** → `devices`, `rooms`, `walls`, `energy`, and `weather` have
-  direct command tests; `state`, the `automations` list, `config`, and `logs` do not.
+- **Uneven command coverage** → `devices`, `rooms`, `walls`, `state`, `energy`, and
+  `weather` have direct command tests; the `automations` list, `config`, and `logs` do not.
   Those sites are covered by the helper's exact-bytes test and `tsc`, not by a
   command-level assertion, which matches the request's verification list.
 - **Nested guard in `devices.ts`** → The `sendDeviceCommand` guard sits inside a `try`.

@@ -49,10 +49,12 @@ requirement changes.
 - Code: `packages/cli/src/format.ts` gains `outputJson`; the nine command files above
   replace their JSON guards and add `outputJson` to their existing `../format.js`
   imports.
-- Tests: new `packages/cli/tests/output-json.test.ts`; the existing CLI command tests
-  (`commands-read.test.ts`, `commands-rooms.test.ts`, `commands-walls.test.ts`,
-  `devices-command.test.ts`, `format.test.ts`) stay unchanged and remain the command
-  regression proof.
+- Tests: new `packages/cli/tests/output-json.test.ts`; the existing
+  `packages/cli/tests/commands-rooms.test.ts`, `commands-walls.test.ts`,
+  `commands-state.test.ts`, and `devices-command.test.ts` gain scenario-named JSON-output
+  tests (the `listDevices` JSON-mode test lives in `devices-command.test.ts`).
+  `commands-read.test.ts` and `format.test.ts` stay unchanged and remain part of the
+  command regression proof.
 - Docs: none. `docs/cli.md` advertises `--json` and piping to `jq`; byte-identical
   output keeps it accurate.
 - Release: patch Changeset for `@ts-ha/cli`.

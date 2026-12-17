@@ -63,7 +63,7 @@ that directory.
 - **WHEN** an existing command such as `ts-ha devices` is called with `json: true` and a
   catalog response
 - **THEN** the emitted text parses to the same catalog object as before the refactor,
-  as the unchanged command test asserts
+  as the `devices-command.test.ts` assertions cover
 
 ### Requirement: Helper Stays CLI-Internal
 
@@ -93,8 +93,8 @@ the existing `../format.js` import.
 - **WHEN** a source-reading test reads `packages/cli/src/index.ts` and the existing CLI
   test suite runs after the change
 - **THEN** the file still has its single `--json` parse branch, mentions `outputJson`
-  nowhere, and passes `json` as the final argument to every command handler, and the
-  unchanged suite passes
+  nowhere, and passes `json` as the final argument to every command handler, and the CLI
+  test suite passes
 
 ### Requirement: Non-Guard Serialization Unchanged
 
