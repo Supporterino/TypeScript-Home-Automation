@@ -39,7 +39,7 @@
   "dependencies": {
     "@ts-ha/shared": "workspace:*",
     "chacha": "^2.1.0",
-    "cron": "^4.4.0",
+    "cron": "^5.0.0",
     "hap-nodejs": "^0.14.3",
     "hono": "^4.12.14",
     "mqtt": "^5.15.1",
