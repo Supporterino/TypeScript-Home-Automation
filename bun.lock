@@ -25,7 +25,7 @@
     },
     "packages/cli": {
       "name": "@ts-ha/cli",
-      "version": "0.2.5",
+      "version": "0.2.10",
       "bin": {
         "ts-ha": "./dist/index.js",
       },
@@ -45,11 +45,11 @@
     },
     "packages/core": {
       "name": "@ts-ha/core",
-      "version": "0.5.1",
+      "version": "0.8.0",
       "dependencies": {
         "@ts-ha/shared": "workspace:*",
         "chacha": "^2.1.0",
-        "cron": "^4.4.0",
+        "cron": "^5.0.0",
         "hap-nodejs": "^0.14.3",
         "hono": "^4.12.14",
         "mqtt": "^5.15.1",
@@ -66,14 +66,14 @@
     },
     "packages/shared": {
       "name": "@ts-ha/shared",
-      "version": "0.6.0",
+      "version": "0.8.0",
       "dependencies": {
         "zod": "^4.3.6",
       },
     },
     "packages/web-ui": {
       "name": "@ts-ha/web-ui",
-      "version": "0.8.0",
+      "version": "0.11.0",
       "dependencies": {
         "@radix-ui/react-collapsible": "^1.2.1",
         "@radix-ui/react-dialog": "^1.3.1",
@@ -314,7 +314,7 @@
 
     "@types/bun": ["@types/bun@1.3.12", "", { "dependencies": { "bun-types": "1.3.12" } }, "sha512-DBv81elK+/VSwXHDlnH3Qduw+KxkTIWi7TXkAeh24zpi5l0B2kUg9Ga3tb4nJaPcOFswflgi/yAvMVBPrxMB+A=="],
 
-    "@types/luxon": ["@types/luxon@3.7.1", "", {}, "sha512-H3iskjFIAn5SlJU7OuxUmTEpebK6TKB8rxZShDslBMZJ5u9S//KM1sbdAisiSrqwLQncVjnpi2OK2J51h+4lsg=="],
+    "@types/luxon": ["@types/luxon@3.7.6", "", {}, "sha512-6KSjliQAXK8ZLgFQO4B7iE4Rpf/B3rItzCFuXezBY/XIAGxOdLd7vRNK9/StRPwiS/yJsVbB7HKpW46B8tcEuQ=="],
 
     "@types/node": ["@types/node@25.5.0", "", { "dependencies": { "undici-types": "~7.18.0" } }, "sha512-jp2P3tQMSxWugkCUKLRPVUpGaL5MVFwF8RDuSRztfwgN1wmqJeMSbKlnEtQqU8UrhTmzEmZdu2I6v2dpp7XIxw=="],
 
@@ -376,7 +376,7 @@
 
     "core-util-is": ["core-util-is@1.0.3", "", {}, "sha512-ZQBvi1DcpJ4GDqanjucZ2Hj3wEO5pZDS89BWbkcrvdxksJorwUDDZamX9ldFkp9aw2lmBDLgkObEA4DWNJ9FYQ=="],
 
-    "cron": ["cron@4.4.0", "", { "dependencies": { "@types/luxon": "~3.7.0", "luxon": "~3.7.0" } }, "sha512-fkdfq+b+AHI4cKdhZlppHveI/mgz2qpiYxcm+t5E5TsxX7QrLS1VE0+7GENEk9z0EeGPcpSciGv6ez24duWhwQ=="],
+    "cron": ["cron@5.0.1", "", { "dependencies": { "@types/luxon": "~3.7.6", "luxon": "~3.7.2" } }, "sha512-egn1Nv5+iyg513+12gPIWUTBN2iuB22P2kBDIWWKui4fQseWUnqHTFvy2sndT5eXqtMgwmh9QHS/1jkojnlIwA=="],
 
     "csstype": ["csstype@3.2.3", "", {}, "sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ=="],
 
