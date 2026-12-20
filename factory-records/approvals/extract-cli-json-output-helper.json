@@ -1,0 +1,21 @@
+{
+  "changeId": "extract-cli-json-output-helper",
+  "approver": "lars@roth-kl.de",
+  "specCommit": "7c3c7b2babf9623e745dccfa4ed33afccc5c35c2",
+  "hash": "22954b71aa73931ff10a08208deda18bdda6b68c3f7009a67c38d67b2b2c36ce",
+  "approvedAt": "2026-12-17T20:42:05.674Z",
+  "history": [
+    {
+      "hash": "0e6aa268dc18eebe4c1fa738e3a46ed82980643d8b9fdce82ba9586f95b37677",
+      "specCommit": "62c2785c93f63f1a5747c7d49ce05240164a4b4d",
+      "at": "2026-12-13T19:01:21.231Z",
+      "reason": "reword: review findings applied"
+    },
+    {
+      "hash": "49119b6fc1f4cfc44034f98351a6048113113734b5a328f8c4b928e2c73b3307",
+      "specCommit": "a460a3401216798c50f7eac1951dffcd7014ff83",
+      "at": "2026-12-13T19:21:35.693Z",
+      "reason": "reword: review findings applied"
+    }
+  ]
+}
