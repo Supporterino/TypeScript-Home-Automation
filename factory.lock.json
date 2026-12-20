@@ -199,8 +199,8 @@
       "template": "agents/implementer",
       "templateVersion": "1.8.0",
       "mode": "file",
-      "sha256": "0cec7daf482b74f978cb5360c81e81aaef785da25dfc9e94dc0a324444c6d6e2",
-      "blob": "a6da2cf07d13de458df81fbba3388044d07549ef"
+      "sha256": "cee5878c1e3f2577ebe0ea267e2ec510b8ec4c9c53048e3b3d00e70698a6c1fa",
+      "blob": "ed60798ebf826024f94b84325d8610c45d470a43"
     },
     ".opencode/agents/orchestrator.md": {
       "template": "agents/orchestrator",
@@ -220,8 +220,8 @@
       "template": "agents/tester",
       "templateVersion": "1.8.0",
       "mode": "file",
-      "sha256": "6f655154658d3f159011085acc7ed0798eca8ade063282b63e0cc580d1a1468e",
-      "blob": "d96a90e541348eddea2db5ef203fbf42aad6b19a"
+      "sha256": "7935a27bee9efebbcde6607ab7990bfa6b02335251000e732352e4fc24631ec9",
+      "blob": "c02cf69a10bbb21a53e59d3894ac6e8939b10d0a"
     },
     ".opencode/opencode.jsonc": {
       "template": "opencode-config",
@@ -311,8 +311,8 @@
       "template": "agents-md",
       "templateVersion": "1.8.0",
       "mode": "block",
-      "sha256": "24e4ccce87ddf6f6fb409d0e5bf235559a298f842e37a3255b12872821666c8b",
-      "blob": "989d56206b0b1dddedece85ba21ef3c8d55d035e"
+      "sha256": "9d4835a02e3620c96d3d53647c26d972f10f8a6223c05554dce2af3d7cb18405",
+      "blob": "c4968cdcdaf904f2ef5b65488ba3957a86d10822"
     }
   }
 }

@@ -7,7 +7,32 @@
 
   // Repos are matched by path. "languages" selects the stacked standards per implementer.
   "repos": [
-    {"name":"ts-ha","path":".","role":"code","languages":["typescript"],"subPaths":[{"path":"packages/web-ui","languages":["react"]}],"defaultBranch":"main"}
+    {"name":"ts-ha","path":".","role":"code","languages":[
+        "typescript",
+        "react",
+        "python"
+      ],"subPaths":[
+        {
+          "path": "docs",
+          "languages": [
+            "python"
+          ]
+        },
+        {
+          "path": "packages/cli",
+          "languages": [
+            "typescript",
+            "react"
+          ]
+        },
+        {
+          "path": "packages/web-ui",
+          "languages": [
+            "typescript",
+            "react"
+          ]
+        }
+      ],"defaultBranch":"main"}
   ],
 
   // opencode model ids ("provider/model") per role. contractReviewer defaults to reviewer.

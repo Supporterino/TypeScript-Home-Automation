@@ -31,6 +31,11 @@ permissions:
   - { action: edit, resource: tests/*, effect: allow }
   - { action: edit, resource: "*/test/*", effect: allow }
   - { action: edit, resource: "*/tests/*", effect: allow }
+  - { action: edit, resource: test_*.py, effect: allow }
+  - { action: edit, resource: "*/test_*.py", effect: allow }
+  - { action: edit, resource: "*_test.py", effect: allow }
+  - { action: edit, resource: conftest.py, effect: allow }
+  - { action: edit, resource: "*/conftest.py", effect: allow }
   - { action: webfetch, resource: "*", effect: allow }
   - { action: websearch, resource: "*", effect: allow }
   - { action: edit, resource: openspec/specs/*, effect: deny }
