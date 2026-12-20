@@ -2,7 +2,7 @@ import { describe, expect, it, mock } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { ZigbeeDevice } from "@ts-ha/shared/types";
-import pino from "pino";
+import pino, { type Logger } from "pino";
 import { Automation, type Trigger, type TriggerContext } from "../src/automation.js";
 import { AutomationManager } from "../src/automation-manager.js";
 import type { Config } from "../src/config.js";
@@ -84,6 +84,39 @@ class RestartableAutomation extends Automation {
 
   async onStop(): Promise<void> {
     RestartableAutomation.stopped.push(this);
+  }
+}
+
+class FailOnStartAutomation extends Automation {
+  static failOnStart = false;
+  static instances: FailOnStartAutomation[] = [];
+  static events: string[] = [];
+  readonly name = "fail-on-start";
+  readonly triggers: Trigger[] = [
+    { type: "mqtt", topic: "zigbee2mqtt/fail" },
+    { type: "state", key: "fail_mode" },
+    { type: "webhook", path: "fail-hook" },
+    { type: "device_state", friendlyName: "fail-bulb" },
+  ];
+  readonly onStopFn = mock(async () => {
+    FailOnStartAutomation.events.push("onStop");
+  });
+
+  constructor() {
+    super();
+    FailOnStartAutomation.instances.push(this);
+  }
+
+  async execute(): Promise<void> {}
+
+  async onStart(): Promise<void> {
+    if (FailOnStartAutomation.failOnStart) {
+      throw new Error("onStart boom");
+    }
+  }
+
+  async onStop(): Promise<void> {
+    await this.onStopFn();
   }
 }
 
@@ -184,7 +217,11 @@ function createMocks() {
 
 function createManager(
   mocks: ReturnType<typeof createMocks>,
-  options: { httpServer?: HttpServer | null; deviceRegistry?: DeviceRegistry | null } = {},
+  options: {
+    httpServer?: HttpServer | null;
+    deviceRegistry?: DeviceRegistry | null;
+    logger?: Logger;
+  } = {},
 ): AutomationManager {
   const httpServer = options.httpServer === undefined ? mocks.httpServer : options.httpServer;
   const deviceRegistry =
@@ -196,10 +233,21 @@ function createManager(
     mocks.state,
     httpServer,
     config,
-    logger,
+    options.logger ?? logger,
     mocks.services,
     deviceRegistry,
   );
+}
+
+/** Create a pino logger that records its JSON lines so tests can assert log messages. */
+function createCapturingLogger() {
+  const lines: Record<string, unknown>[] = [];
+  const stream = {
+    write(chunk: string): void {
+      lines.push(JSON.parse(chunk) as Record<string, unknown>);
+    },
+  };
+  return { logger: pino({ level: "debug" }, stream), lines };
 }
 
 describe("AutomationManager trigger teardown", () => {
@@ -501,5 +549,161 @@ describe("AutomationManager trigger teardown", () => {
 
     expect(getDevice).toHaveBeenCalledWith("bulb");
     expect(auto.executeFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("logs skipped-trigger warnings and stores no cleanup when dependencies are null", async () => {
+    // scenario: Skipped triggers contribute no teardown
+    // scenario: A skipped trigger does not call a null dependency
+    const { logger: capturingLogger, lines } = createCapturingLogger();
+    const mocks = createMocks();
+    const manager = createManager(mocks, {
+      httpServer: null,
+      deviceRegistry: null,
+      logger: capturingLogger,
+    });
+    const cleanups = (manager as unknown as { cleanups: Map<Automation, (() => void)[]> }).cleanups;
+
+    const auto = new TestAutomation("warn-skipped", [
+      { type: "webhook", path: "deploy" },
+      { type: "device_state", friendlyName: "bulb" },
+      { type: "device_joined" },
+      { type: "device_left" },
+    ]);
+
+    await manager.register(auto);
+    expect(cleanups.get(auto)).toEqual([]);
+
+    const messages = lines.map((line) => line.msg);
+    expect(messages).toContain(
+      "Webhook trigger ignored — HTTP server disabled (set HTTP_PORT to enable)",
+    );
+    expect(messages).toContain(
+      "device_state trigger ignored — device registry disabled (set DEVICE_REGISTRY_ENABLED=true to enable)",
+    );
+    expect(messages).toContain(
+      "device_joined trigger ignored — device registry disabled (set DEVICE_REGISTRY_ENABLED=true to enable)",
+    );
+    expect(messages).toContain(
+      "device_left trigger ignored — device registry disabled (set DEVICE_REGISTRY_ENABLED=true to enable)",
+    );
+
+    await expect(manager.stopAll()).resolves.toBeUndefined();
+    expect(mocks.removeWebhook).not.toHaveBeenCalled();
+    expect(mocks.offDeviceStateChange).not.toHaveBeenCalled();
+    expect(mocks.offDeviceAdded).not.toHaveBeenCalled();
+    expect(mocks.offDeviceRemoved).not.toHaveBeenCalled();
+  });
+
+  it("unwinds partial wiring when onStart throws during start()", async () => {
+    // scenario: Failed onStart unwinds partial wiring
+    // scenario: Cleanups run before onStop exactly once
+    FailOnStartAutomation.failOnStart = false;
+    FailOnStartAutomation.instances = [];
+    const mocks = createMocks();
+    FailOnStartAutomation.events = mocks.events;
+    const manager = createManager(mocks);
+    const cleanups = (manager as unknown as { cleanups: Map<Automation, (() => void)[]> }).cleanups;
+
+    const first = new FailOnStartAutomation();
+    await manager.register(first);
+    expect(await manager.stop("fail-on-start")).toBe("stopped");
+
+    for (const fn of [
+      mocks.subscribe,
+      mocks.unsubscribe,
+      mocks.schedule,
+      mocks.removeByPrefix,
+      mocks.onChange,
+      mocks.offChange,
+      mocks.registerWebhook,
+      mocks.removeWebhook,
+      mocks.onDeviceStateChange,
+      mocks.offDeviceStateChange,
+    ]) {
+      fn.mockClear();
+    }
+    mocks.events.length = 0;
+
+    FailOnStartAutomation.failOnStart = true;
+    const result = await manager.start("fail-on-start");
+    FailOnStartAutomation.failOnStart = false;
+
+    expect(result).toEqual({ status: "error", message: "onStart boom" });
+    expect(manager.getAutomation("fail-on-start")?.enabled).toBe(false);
+
+    const fresh = FailOnStartAutomation.instances[1];
+    expect(fresh).toBeDefined();
+    expect(fresh).not.toBe(first);
+    expect(cleanups.has(fresh)).toBe(false);
+    expect(cleanups.size).toBe(0);
+    expect(fresh.onStopFn).toHaveBeenCalledTimes(1);
+
+    // Every closure wired for the fresh instance ran with the exact registration identity.
+    expect(mocks.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(mocks.unsubscribe.mock.calls[0]?.[1]).toBe(mocks.subscribe.mock.calls[0]?.[1]);
+    expect(mocks.offChange).toHaveBeenCalledTimes(1);
+    expect(mocks.offChange.mock.calls[0]?.[1]).toBe(mocks.onChange.mock.calls[0]?.[1]);
+    expect(mocks.removeWebhook).toHaveBeenCalledWith("fail-hook");
+    expect(mocks.offDeviceStateChange).toHaveBeenCalledTimes(1);
+    expect(mocks.offDeviceStateChange.mock.calls[0]?.[1]).toBe(
+      mocks.onDeviceStateChange.mock.calls[0]?.[1],
+    );
+
+    // All cleanups ran before onStop, which ran exactly once.
+    const onStopIndex = mocks.events.indexOf("onStop");
+    expect(onStopIndex).toBeGreaterThan(-1);
+    for (const label of ["unsubscribe", "offChange", "removeWebhook", "offDeviceStateChange"]) {
+      const releaseIndex = mocks.events.indexOf(label);
+      expect(releaseIndex).toBeGreaterThan(-1);
+      expect(releaseIndex).toBeLessThan(onStopIndex);
+    }
+  });
+
+  it("logs onStop rejection and still completes teardown for stop and stopAll", async () => {
+    // scenario: Cleanups run before onStop exactly once
+    const { logger: capturingLogger, lines } = createCapturingLogger();
+    const mocks = createMocks();
+    const manager = createManager(mocks, { logger: capturingLogger });
+    const onStopFn = mock(async () => {
+      mocks.events.push("onStop");
+      throw new Error("stop failed");
+    });
+    const auto = new TestAutomation(
+      "stop-reject",
+      [{ type: "mqtt", topic: "zigbee2mqtt/reject" }],
+      onStopFn,
+    );
+
+    await manager.register(auto);
+    expect(await manager.stop("stop-reject")).toBe("stopped");
+    expect(mocks.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(onStopFn).toHaveBeenCalledTimes(1);
+    expect(mocks.events.indexOf("unsubscribe")).toBeGreaterThan(-1);
+    expect(mocks.events.indexOf("unsubscribe")).toBeLessThan(mocks.events.indexOf("onStop"));
+    const stopLog = lines.find((line) => line.msg === "Automation onStop failed");
+    expect(stopLog).toBeDefined();
+    expect(stopLog?.automation).toBe("stop-reject");
+    expect(manager.getAutomation("stop-reject")?.enabled).toBe(false);
+
+    lines.length = 0;
+    const mocks2 = createMocks();
+    const manager2 = createManager(mocks2, { logger: capturingLogger });
+    const onStop2 = mock(async () => {
+      mocks2.events.push("onStop");
+      throw new Error("stop2 failed");
+    });
+    const auto2 = new TestAutomation(
+      "stopall-reject",
+      [{ type: "state", key: "reject_mode" }],
+      onStop2,
+    );
+
+    await manager2.register(auto2);
+    await expect(manager2.stopAll()).resolves.toBeUndefined();
+    expect(mocks2.offChange).toHaveBeenCalledTimes(1);
+    expect(onStop2).toHaveBeenCalledTimes(1);
+    expect(mocks2.events.indexOf("offChange")).toBeGreaterThan(-1);
+    expect(mocks2.events.indexOf("offChange")).toBeLessThan(mocks2.events.indexOf("onStop"));
+    expect(lines.some((line) => line.msg === "Automation onStop failed")).toBe(true);
   });
 });
