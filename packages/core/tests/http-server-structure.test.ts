@@ -304,11 +304,14 @@ const malformedBodyCases: MalformedBodyCase[] = [
 ];
 
 describe("Layered App Builder", () => {
-  it("buildApp() stays under 100 lines and calls every registrar with no inline routes", () => {
+  it("buildApp delegates to per-domain registrars", () => {
     expect(buildAppBlock.split("\n").length).toBeLessThan(100);
 
+    let cursor = -1;
     for (const name of REGISTRAR_NAMES) {
-      expect(buildAppBlock).toContain(`this.${name}(app)`);
+      const index = buildAppBlock.indexOf(`this.${name}(app)`);
+      expect(index).toBeGreaterThan(cursor);
+      cursor = index;
     }
 
     expect(buildAppBlock).not.toMatch(/app\.(get|post|put|delete|all)\(/);
@@ -321,56 +324,53 @@ describe("Layered App Builder", () => {
     expect(statusIndex).toBeGreaterThan(authIndex);
   });
 
-  it("serves routes from a freshly constructed HttpServer", async () => {
+  it("Construction still builds the app", async () => {
     const server = new HttpServer(8080, createMockMqtt(true), "", logger);
-    const res = await req(server, "/healthz");
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ status: "ok" });
+    const health = await req(server, "/healthz");
+    expect(health.status).toBe(200);
+    expect(await health.json()).toEqual({ status: "ok" });
+    const status = await req(server, "/api/status");
+    expect(status.status).toBe(503);
   });
 });
 
 describe("Per-Domain Route Registrars", () => {
-  it("declares each registrar private with its exact name", () => {
-    for (const name of REGISTRAR_NAMES) {
-      expect(source).toMatch(
-        new RegExp(`private\\s+${name}\\s*\\(\\s*app:\\s*Hono\\s*\\)\\s*:\\s*void`),
-      );
-    }
-  });
-
-  it("registers /api/rooms/unassigned before /api/rooms/:id", () => {
+  it("Room literal path stays ahead of the room id route", () => {
     const unassignedIndex = roomRoutesBlock.indexOf('app.get("/api/rooms/unassigned"');
-    const idIndex = roomRoutesBlock.indexOf('app.put("/api/rooms/:id"');
+    const idIndex = roomRoutesBlock.search(/app\.(?:get|post|put|delete)\("\/api\/rooms\/:id/);
     expect(unassignedIndex).toBeGreaterThanOrEqual(0);
     expect(idIndex).toBeGreaterThan(unassignedIndex);
+    expect(roomRoutesBlock).toContain('app.post("/api/rooms/:id/command"');
   });
 
-  it("keeps health and webhook unauthenticated while gating /api/* with a token", async () => {
+  it("Health and webhook stay unauthenticated while API routes stay gated", async () => {
     const server = new HttpServer(8080, createMockMqtt(true), "secret", logger);
     server.setEngineStarted(true);
-    server.registerWebhook("hook", ["POST"], async () => {});
+    const handler = mock(async () => {});
+    server.registerWebhook("hook", ["POST"], handler);
 
     expect((await req(server, "/healthz")).status).toBe(200);
     expect((await req(server, "/readyz")).status).toBe(200);
-    expect((await req(server, "/webhook/hook", { method: "POST" })).status).toBe(200);
+    expect((await req(server, "/webhook/hook", { method: "POST", body: "{}" })).status).toBe(200);
+    expect(handler).toHaveBeenCalledTimes(1);
     expect((await req(server, "/api/status")).status).toBe(401);
+    expect(
+      (await req(server, "/api/status", { headers: { authorization: "Bearer secret" } })).status,
+    ).toBe(200);
   });
 });
 
 describe("Shared JSON Body Reader", () => {
-  it("has ten await this.readJsonBody(c) call sites and c.req.json() only in the two helpers", () => {
+  it("No inline JSON try/catch remains in the server", () => {
     expect(source.match(/await\s+this\.readJsonBody\(c\)/g) ?? []).toHaveLength(10);
     expect(source.match(/c\.req\.json\(\)/g) ?? []).toHaveLength(2);
     expect(readJsonBodyBlock.match(/c\.req\.json\(\)/g) ?? []).toHaveLength(1);
     expect(webhookRoutesBlock.match(/c\.req\.json\(\)/g) ?? []).toHaveLength(1);
-  });
-
-  it('contains the "Invalid JSON body" message exactly once', () => {
     expect(source.match(/["']Invalid JSON body["']/g) ?? []).toHaveLength(1);
   });
 
   for (const testCase of malformedBodyCases) {
-    it(`returns 400 Invalid JSON body with no side effect for ${testCase.endpoint}`, async () => {
+    it(`Malformed JSON returns the shared 400 response for ${testCase.endpoint}`, async () => {
       const { server, assertNoSideEffect } = testCase.setup();
       const res = await req(server, testCase.path, {
         method: testCase.method,
@@ -383,7 +383,7 @@ describe("Shared JSON Body Reader", () => {
     });
   }
 
-  it("logs a warning and passes body null for a malformed webhook body", async () => {
+  it("Webhook body parsing keeps its warn and null fallback", async () => {
     const { logger: recordingLogger, warn } = createRecordingLogger();
     const server = new HttpServer(8080, createMockMqtt(true), "", recordingLogger);
     const contexts: Array<{
@@ -413,7 +413,7 @@ describe("Shared JSON Body Reader", () => {
 });
 
 describe("Single Readiness Response", () => {
-  it("computes process.env.TZ once inside readinessResponse and routes both endpoints through it", () => {
+  it("Readiness payload is built in one place", () => {
     expect(source.match(/process\.env\.TZ\s*\?\?\s*null/g) ?? []).toHaveLength(1);
     expect(readinessResponseBlock).toMatch(/process\.env\.TZ\s*\?\?\s*null/);
     expect(source.match(/this\.readinessResponse\(c\)/g) ?? []).toHaveLength(2);
@@ -421,42 +421,47 @@ describe("Single Readiness Response", () => {
     expect(statusRoutesBlock).toContain("this.readinessResponse(c)");
   });
 
-  it("returns deeply equal bodies and matching 200 statuses in the ready state", async () => {
-    const server = new HttpServer(8080, createMockMqtt(true), "", logger);
-    server.setEngineStarted(true);
-
-    const readyRes = await req(server, "/readyz");
-    const statusRes = await req(server, "/api/status");
+  it("Both probes return the identical payload", async () => {
+    const readyServer = new HttpServer(8080, createMockMqtt(true), "", logger);
+    readyServer.setEngineStarted(true);
+    const readyRes = await req(readyServer, "/readyz");
+    const statusRes = await req(readyServer, "/api/status");
     expect(readyRes.status).toBe(200);
     expect(statusRes.status).toBe(200);
     const readyBody = await readyRes.json();
-    const statusBody = await statusRes.json();
-    expect(readyBody).toEqual(statusBody);
+    expect(await statusRes.json()).toEqual(readyBody);
     expect(readyBody.status).toBe("ready");
     expect(readyBody.checks).toEqual({ mqtt: true, engine: true });
     expect(readyBody).toHaveProperty("startedAt");
     expect(readyBody).toHaveProperty("tz");
-  });
 
-  it("returns deeply equal bodies and matching 503 statuses in the not-ready state", async () => {
-    const server = new HttpServer(8080, createMockMqtt(true), "", logger);
+    const notReadyServer = new HttpServer(8080, createMockMqtt(true), "", logger);
+    const notReadyRes = await req(notReadyServer, "/readyz");
+    const notReadyStatusRes = await req(notReadyServer, "/api/status");
+    expect(notReadyRes.status).toBe(503);
+    expect(notReadyStatusRes.status).toBe(503);
+    const notReadyBody = await notReadyRes.json();
+    expect(await notReadyStatusRes.json()).toEqual(notReadyBody);
+    expect(notReadyBody.status).toBe("not ready");
+    expect(notReadyBody.checks).toEqual({ mqtt: true, engine: false });
+    expect(notReadyBody.startedAt).toBeNull();
+    expect(notReadyBody).toHaveProperty("tz");
 
-    const readyRes = await req(server, "/readyz");
-    const statusRes = await req(server, "/api/status");
-    expect(readyRes.status).toBe(503);
-    expect(statusRes.status).toBe(503);
-    const readyBody = await readyRes.json();
-    const statusBody = await statusRes.json();
-    expect(readyBody).toEqual(statusBody);
-    expect(readyBody.status).toBe("not ready");
-    expect(readyBody.checks).toEqual({ mqtt: true, engine: false });
-    expect(readyBody.startedAt).toBeNull();
-    expect(readyBody).toHaveProperty("tz");
+    const mqttDownServer = new HttpServer(8080, createMockMqtt(false), "", logger);
+    mqttDownServer.setEngineStarted(true);
+    const mqttDownRes = await req(mqttDownServer, "/readyz");
+    const mqttDownStatusRes = await req(mqttDownServer, "/api/status");
+    expect(mqttDownRes.status).toBe(503);
+    expect(mqttDownStatusRes.status).toBe(503);
+    const mqttDownBody = await mqttDownRes.json();
+    expect(await mqttDownStatusRes.json()).toEqual(mqttDownBody);
+    expect(mqttDownBody.status).toBe("not ready");
+    expect(mqttDownBody.checks).toEqual({ mqtt: false, engine: true });
   });
 });
 
 describe("Request-Time Wiring Preserved", () => {
-  it("returns 503 for /api/state before setManagers and 200 with state after", async () => {
+  it("Managers wired after construction take effect", async () => {
     const server = new HttpServer(8080, createMockMqtt(true), "", logger);
     const before = await req(server, "/api/state");
     expect(before.status).toBe(503);
@@ -471,7 +476,7 @@ describe("Request-Time Wiring Preserved", () => {
     expect(body.state.night_mode).toBe(true);
   });
 
-  it("keeps every expected log message in the source", () => {
+  it("Existing log lines and payloads are unchanged", () => {
     const messages = [
       "State set via API",
       "State deleted via API",
@@ -489,7 +494,13 @@ describe("Request-Time Wiring Preserved", () => {
 });
 
 describe("Behavior-Preserving Refactor Constraints", () => {
-  it("exports only HttpServer, WebhookHandler, and WeatherEndpointDefaults", () => {
+  it("Public surface is unchanged", () => {
+    for (const name of REGISTRAR_NAMES) {
+      expect(source).toMatch(
+        new RegExp(`private\\s+${name}\\s*\\(\\s*app:\\s*Hono\\s*\\)\\s*:\\s*void`),
+      );
+    }
+
     const exportLines = source.match(/^export\s+/gm) ?? [];
     expect(exportLines).toHaveLength(3);
     expect(source).toContain("export class HttpServer");
@@ -497,7 +508,7 @@ describe("Behavior-Preserving Refactor Constraints", () => {
     expect(source).toContain("export interface WeatherEndpointDefaults");
   });
 
-  it("keeps the isAuthorized biome-ignore and Context<any> parameter", () => {
+  it("Existing auth coding pattern is retained", () => {
     expect(buildAppBlock).toContain("biome-ignore lint/suspicious/noExplicitAny");
     expect(buildAppBlock).toMatch(
       /biome-ignore lint\/suspicious\/noExplicitAny[^\n]*\n\s*const isAuthorized = \(c: Context<any>\)/,
