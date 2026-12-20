@@ -1,0 +1,306 @@
+{
+  "version": 1,
+  "changeId": "replace-trigger-teardown-maps",
+  "entries": [
+    {
+      "at": "2026-12-20T17:45:51.586Z",
+      "sessionId": "ses_d6b70bef0ffeOKg1bHfL202Jvc",
+      "agent": "orchestrator",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "intake",
+      "kind": "step",
+      "usage": {
+        "input": 17180,
+        "output": 361,
+        "reasoning": 273,
+        "cacheRead": 0,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T17:46:17.015Z",
+      "sessionId": "ses_d6b70a8aeffeRYOjGcdzrdoVvl",
+      "agent": "explorer",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "explore:ts-ha",
+      "kind": "step",
+      "usage": {
+        "input": 44903,
+        "output": 1874,
+        "reasoning": 571,
+        "cacheRead": 211456,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T17:48:35.761Z",
+      "sessionId": "ses_d6b70451affeNm0yvp8kOyzdsR",
+      "agent": "architect",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "design",
+      "kind": "step",
+      "usage": {
+        "input": 79718,
+        "output": 9250,
+        "reasoning": 11517,
+        "cacheRead": 880128,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T17:50:56.720Z",
+      "sessionId": "ses_d6b6d6dcbffeMO1GSHxYysBEUC",
+      "agent": "architect",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "context-packs",
+      "kind": "step",
+      "usage": {
+        "input": 61947,
+        "output": 12734,
+        "reasoning": 3316,
+        "cacheRead": 524544,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T17:51:51.756Z",
+      "sessionId": "ses_d6b6bf945ffemuuVGShPOF8ZT9",
+      "agent": "implementer-ts-ha",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "1.1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 49467,
+        "output": 6472,
+        "reasoning": 1576,
+        "cacheRead": 349440,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T17:53:17.286Z",
+      "sessionId": "ses_d6b6b0df4ffeUw5JHjkYuX4jXq",
+      "agent": "implementer-ts-ha",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "1.1",
+      "kind": "attempt",
+      "attempt": 2,
+      "usage": {
+        "input": 93117,
+        "output": 3139,
+        "reasoning": 5075,
+        "cacheRead": 1027116,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T17:56:05.509Z",
+      "sessionId": "ses_d6b696ae6ffebCLgEi1lhb1tZL",
+      "agent": "implementer-ts-ha",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "2.1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 80044,
+        "output": 6131,
+        "reasoning": 4869,
+        "cacheRead": 712320,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T17:56:38.011Z",
+      "sessionId": "ses_d6b66e8b2ffeCGBPk193JjhutY",
+      "agent": "implementer-ts-ha",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "2.2",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 35865,
+        "output": 579,
+        "reasoning": 115,
+        "cacheRead": 104704,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T17:57:37.240Z",
+      "sessionId": "ses_d6b66b0adffegtpY2Q9YBwZ7M9",
+      "agent": "implementer-ts-ha",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "2.2",
+      "kind": "attempt",
+      "attempt": 2,
+      "usage": {
+        "input": 50487,
+        "output": 1798,
+        "reasoning": 3973,
+        "cacheRead": 579328,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T17:59:02.532Z",
+      "sessionId": "ses_d6b6583a9ffeQebn44vk7d1Lfb",
+      "agent": "implementer-ts-ha",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "3.1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 86291,
+        "output": 2187,
+        "reasoning": 1094,
+        "cacheRead": 385552,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T18:03:39.886Z",
+      "sessionId": "ses_d6b644726ffeEUNP7Uqj9jem9y",
+      "agent": "reviewer",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "review:ts-ha",
+      "kind": "step",
+      "usage": {
+        "input": 88456,
+        "output": 2311,
+        "reasoning": 16250,
+        "cacheRead": 810752,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T18:03:58.325Z",
+      "sessionId": "ses_d6b605599ffe8ngbDwT4Ewhkly",
+      "agent": "implementer-ts-ha",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-ts-ha-1-1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 29711,
+        "output": 905,
+        "reasoning": 470,
+        "cacheRead": 189440,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T18:07:01.489Z",
+      "sessionId": "ses_d6b5ff773ffe6Day0Vn4xMOP4l",
+      "agent": "implementer-ts-ha",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-ts-ha-1-1",
+      "kind": "attempt",
+      "attempt": 2,
+      "usage": {
+        "input": 65895,
+        "output": 5293,
+        "reasoning": 6596,
+        "cacheRead": 973184,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T18:08:23.400Z",
+      "sessionId": "ses_d6b5cb957ffeKZU5wjQhtgk0ne",
+      "agent": "implementer-ts-ha",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-ts-ha-1-2",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 106691,
+        "output": 2543,
+        "reasoning": 3349,
+        "cacheRead": 440832,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T18:09:51.704Z",
+      "sessionId": "ses_d6b5bb89effefQhzOPnwBoWHnz",
+      "agent": "tester",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "test-ts-ha",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 68305,
+        "output": 5286,
+        "reasoning": 6547,
+        "cacheRead": 1058048,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T18:11:44.072Z",
+      "sessionId": "ses_d6b5a5601ffeS28Kr4DIUoAE2U",
+      "agent": "reviewer",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "review:ts-ha",
+      "kind": "step",
+      "usage": {
+        "input": 155932,
+        "output": 2362,
+        "reasoning": 8778,
+        "cacheRead": 1039994,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T18:12:19.766Z",
+      "sessionId": "ses_d6b58f1a3ffeouNW8USbDcFTmB",
+      "agent": "implementer-ts-ha",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "fix-ts-ha-2-1",
+      "kind": "attempt",
+      "attempt": 1,
+      "usage": {
+        "input": 39394,
+        "output": 1331,
+        "reasoning": 369,
+        "cacheRead": 295424,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    },
+    {
+      "at": "2026-12-20T18:17:28.859Z",
+      "sessionId": "ses_d6b581096ffeMvL7t9CbgOTfIi",
+      "agent": "reviewer",
+      "model": "opencode-go/deepseek-v4.1-flash",
+      "step": "review:ts-ha",
+      "kind": "step",
+      "usage": {
+        "input": 108941,
+        "output": 3152,
+        "reasoning": 17465,
+        "cacheRead": 1603584,
+        "cacheWrite": 0,
+        "cost": 0
+      }
+    }
+  ],
+  "wastedReads": 21
+}
