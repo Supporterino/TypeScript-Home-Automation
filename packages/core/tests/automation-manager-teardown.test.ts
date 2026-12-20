@@ -376,6 +376,20 @@ describe("AutomationManager trigger teardown", () => {
     expect(manager.getAutomation("hook-a")?.enabled).toBe(true);
   });
 
+  it("records the internal patch changeset for @ts-ha/core only", async () => {
+    // scenario: Existing Surface And Formats Are Preserved
+    const changeset = await readFile(
+      resolve(import.meta.dir, "../../../.changeset/calm-wires-triggers.md"),
+      "utf-8",
+    );
+    const frontmatter = changeset.match(/^---\n([\s\S]*?)\n---/);
+    expect(frontmatter?.[1]?.trim()).toBe('"@ts-ha/core": patch');
+    expect(changeset).toContain("six parallel trigger-teardown maps");
+    expect(changeset).toContain(
+      "there is no public API, behavior, configuration, contract, or dependency change",
+    );
+  });
+
   it("identical declared webhook paths raise no conflict error when httpServer is null", async () => {
     // scenario: Conflict checking is inert without the HTTP server
     const mocks = createMocks();
