@@ -154,7 +154,7 @@ Use `task: "intake"`. If the request is ambiguous in a way that changes the scop
 
 ## Project instructions
 
-Read these files before you change anything; they are the project's own bar and take precedence over your general knowledge. Paths are workspace-relative; from a worktree or repo checkout, open `$AI_FACTORY_WORKSPACE/<path>`:
+Read these files before you change anything; they are the project's own bar and take precedence over your general knowledge. Paths are workspace-relative; from a worktree or repo checkout, open `$LOOMWRIGHT_WORKSPACE/<path>`:
 - `.opencode/bars/typescript.md`
 - `.opencode/bars/security.md`
 

@@ -39,7 +39,7 @@ images
 
 __pycache__
 
-# ai-factory:start (managed)
+# loomwright:start (managed)
 .factory/
 graphify-out/
-# ai-factory:end
+# loomwright:end

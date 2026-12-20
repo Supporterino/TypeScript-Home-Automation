@@ -559,6 +559,13 @@
                 "type": "string",
                 "minLength": 1
               },
+              "repos": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]*$"
+                }
+              },
               "env": {
                 "default": {},
                 "type": "object",
@@ -659,6 +666,40 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "pin": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]*$"
+            },
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "to": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "reads": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              },
+              "required": [
+                "to"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "input",
+              "output"
+            ]
           }
         },
         "required": [
@@ -669,6 +710,101 @@
         ],
         "additionalProperties": false
       }
+    },
+    "crossRepoArtifacts": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]*$"
+          },
+          "build": {
+            "type": "string",
+            "minLength": 1
+          },
+          "output": {
+            "type": "string",
+            "minLength": 1
+          },
+          "consumers": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9][a-z0-9-]*$"
+                },
+                "to": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "after": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "repo",
+                "to"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "when": {
+            "default": {
+              "changed": [
+                "**"
+              ]
+            },
+            "type": "object",
+            "properties": {
+              "changed": {
+                "default": [
+                  "**"
+                ],
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "name",
+          "provider",
+          "build",
+          "output",
+          "consumers"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "openspec": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "nonBlockingWarnings": {
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "parallel": {
       "default": {},
@@ -909,9 +1045,28 @@
             "gitmoji"
           ]
         },
+        "subjectMaxLength": {
+          "default": 72,
+          "type": "integer",
+          "minimum": 20,
+          "maximum": 200
+        },
         "scopes": {
           "default": false,
           "type": "boolean"
+        },
+        "sign": {
+          "default": "inherit",
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "inherit"
+            },
+            {
+              "type": "boolean",
+              "const": false
+            }
+          ]
         }
       },
       "additionalProperties": false
@@ -939,6 +1094,12 @@
         "rewords": {
           "default": false,
           "type": "boolean"
+        },
+        "clarifyTimeoutMinutes": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1440
         },
         "quick": {
           "default": {},
