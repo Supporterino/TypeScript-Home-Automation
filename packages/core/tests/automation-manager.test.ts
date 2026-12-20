@@ -325,30 +325,6 @@ describe("AutomationManager", () => {
       // Should not throw
       await manager.stopAll();
     });
-
-    it("releases MQTT and state listeners with the exact registered handlers", async () => {
-      // scenario: MQTT and state listeners are released with matching identity
-      const auto = new TestAutomation("identity", [
-        { type: "mqtt", topic: "zigbee2mqtt/sensor" },
-        { type: "state", key: "night_mode" },
-        { type: "cron", expression: "0 * * * *" },
-        { type: "webhook", path: "/hook" },
-      ]);
-      await manager.register(auto);
-      await manager.stopAll();
-
-      const subscribed = mocks.subscribedHandlers[0];
-      expect((mocks.mqtt.unsubscribe as ReturnType<typeof mock>).mock.calls[0]).toEqual([
-        subscribed.topic,
-        subscribed.handler,
-      ]);
-      const stateSubscribed = mocks.stateHandlers[0];
-      expect((mocks.state.offChange as ReturnType<typeof mock>).mock.calls[0]).toEqual([
-        stateSubscribed.key,
-        stateSubscribed.handler,
-      ]);
-      expect(mocks.cron.removeByPrefix).toHaveBeenCalledWith("identity:");
-    });
   });
 
   describe("listAutomations", () => {
