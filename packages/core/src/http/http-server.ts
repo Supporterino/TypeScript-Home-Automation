@@ -217,6 +217,30 @@ export class HttpServer {
     return this.honoApp.fetch.bind(this.honoApp);
   }
 
+  /** Parse a JSON request body, returning the shared 400 response on malformed JSON. */
+  private async readJsonBody(c: Context): Promise<unknown | Response> {
+    try {
+      return await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid JSON body" }, 400);
+    }
+  }
+
+  /** Build the readiness payload shared by `/readyz` and `/api/status`. */
+  private readinessResponse(c: Context): Response {
+    const checks = { mqtt: this.mqtt.isConnected, engine: this.engineStarted };
+    const ready = checks.mqtt && checks.engine;
+    return c.json(
+      {
+        status: ready ? "ready" : "not ready",
+        checks,
+        startedAt: this.startedAt,
+        tz: process.env.TZ ?? null,
+      },
+      ready ? 200 : 503,
+    );
+  }
+
   // -------------------------------------------------------------------------
   // App builder
   // -------------------------------------------------------------------------
@@ -242,19 +266,7 @@ export class HttpServer {
 
     app.get("/healthz", (c) => c.json({ status: "ok" }));
 
-    app.get("/readyz", (c) => {
-      const checks = { mqtt: this.mqtt.isConnected, engine: this.engineStarted };
-      const ready = checks.mqtt && checks.engine;
-      return c.json(
-        {
-          status: ready ? "ready" : "not ready",
-          checks,
-          startedAt: this.startedAt,
-          tz: process.env.TZ ?? null,
-        },
-        ready ? 200 : 503,
-      );
-    });
+    app.get("/readyz", (c) => this.readinessResponse(c));
 
     // ── Webhooks (unauthenticated) ──────────────────────────────────────────
 
@@ -311,19 +323,7 @@ export class HttpServer {
 
     // ── API: Status ─────────────────────────────────────────────────────────
 
-    app.get("/api/status", (c) => {
-      const checks = { mqtt: this.mqtt.isConnected, engine: this.engineStarted };
-      const ready = checks.mqtt && checks.engine;
-      return c.json(
-        {
-          status: ready ? "ready" : "not ready",
-          checks,
-          startedAt: this.startedAt,
-          tz: process.env.TZ ?? null,
-        },
-        ready ? 200 : 503,
-      );
-    });
+    app.get("/api/status", (c) => this.readinessResponse(c));
 
     // ── API: Automations ────────────────────────────────────────────────────
 
@@ -345,12 +345,9 @@ export class HttpServer {
       if (!this.automationManager) return c.json({ error: "Not available" }, 503);
       const name = decodeURIComponent(c.req.param("name"));
 
-      let body: { enabled?: unknown };
-      try {
-        body = await c.req.json();
-      } catch {
-        return c.json({ error: "Invalid JSON body" }, 400);
-      }
+      const raw = await this.readJsonBody(c);
+      if (raw instanceof Response) return raw;
+      const body = raw as { enabled?: unknown };
 
       if (typeof body.enabled !== "boolean") {
         return c.json({ error: "Body must be { enabled: boolean }" }, 400);
@@ -414,12 +411,9 @@ export class HttpServer {
       if (!this.automationManager) return c.json({ error: "Not available" }, 503);
       const name = decodeURIComponent(c.req.param("name"));
 
-      let body: { type: string; [key: string]: unknown };
-      try {
-        body = await c.req.json();
-      } catch {
-        return c.json({ error: "Invalid JSON body" }, 400);
-      }
+      const raw = await this.readJsonBody(c);
+      if (raw instanceof Response) return raw;
+      const body = raw as { type: string; [key: string]: unknown };
 
       if (!body.type) {
         return c.json(
@@ -516,12 +510,8 @@ export class HttpServer {
         return c.json({ error: `Cannot write reserved internal state key "${key}"` }, 400);
       }
 
-      let value: unknown;
-      try {
-        value = await c.req.json();
-      } catch {
-        return c.json({ error: "Invalid JSON body" }, 400);
-      }
+      const value = await this.readJsonBody(c);
+      if (value instanceof Response) return value;
 
       const previous = this.stateManager.get(key) ?? null;
       this.stateManager.set(key, value);
@@ -610,12 +600,8 @@ export class HttpServer {
 
       const qualifiedId = decodeURIComponent(c.req.param("qualifiedId"));
 
-      let properties: unknown;
-      try {
-        properties = await c.req.json();
-      } catch {
-        return c.json({ error: "Invalid JSON body" }, 400);
-      }
+      const properties = await this.readJsonBody(c);
+      if (properties instanceof Response) return properties;
       if (properties === null || typeof properties !== "object" || Array.isArray(properties)) {
         return c.json({ error: "Command body must be a JSON object of properties" }, 400);
       }
@@ -658,12 +644,9 @@ export class HttpServer {
     app.post("/api/rooms", async (c) => {
       if (!this.roomManager) return c.json({ error: "Not available" }, 503);
 
-      let body: { name?: unknown };
-      try {
-        body = await c.req.json();
-      } catch {
-        return c.json({ error: "Invalid JSON body" }, 400);
-      }
+      const raw = await this.readJsonBody(c);
+      if (raw instanceof Response) return raw;
+      const body = raw as { name?: unknown };
       if (typeof body.name !== "string" || body.name.length === 0) {
         return c.json({ error: "Body must be { name: string }" }, 400);
       }
@@ -679,12 +662,9 @@ export class HttpServer {
       if (!this.roomManager) return c.json({ error: "Not available" }, 503);
       const id = decodeURIComponent(c.req.param("id"));
 
-      let body: { name?: unknown };
-      try {
-        body = await c.req.json();
-      } catch {
-        return c.json({ error: "Invalid JSON body" }, 400);
-      }
+      const raw = await this.readJsonBody(c);
+      if (raw instanceof Response) return raw;
+      const body = raw as { name?: unknown };
       if (typeof body.name !== "string" || body.name.length === 0) {
         return c.json({ error: "Body must be { name: string }" }, 400);
       }
@@ -726,12 +706,8 @@ export class HttpServer {
     app.post("/api/walls", async (c) => {
       if (!this.wallManager) return c.json({ error: "Not available" }, 503);
 
-      let body: unknown;
-      try {
-        body = await c.req.json();
-      } catch {
-        return c.json({ error: "Invalid JSON body" }, 400);
-      }
+      const body = await this.readJsonBody(c);
+      if (body instanceof Response) return body;
       if (body === null || typeof body !== "object" || Array.isArray(body)) {
         return c.json({ error: "Body must be an object" }, 400);
       }
@@ -759,12 +735,8 @@ export class HttpServer {
       if (!this.wallManager) return c.json({ error: "Not available" }, 503);
       const name = c.req.param("name");
 
-      let body: unknown;
-      try {
-        body = await c.req.json();
-      } catch {
-        return c.json({ error: "Invalid JSON body" }, 400);
-      }
+      const body = await this.readJsonBody(c);
+      if (body instanceof Response) return body;
       if (body === null || typeof body !== "object" || Array.isArray(body)) {
         return c.json({ error: "Body must be an object" }, 400);
       }
@@ -816,12 +788,8 @@ export class HttpServer {
       const room = this.roomManager.listRooms().find((candidate) => candidate.id === id);
       if (!room) return c.json({ error: "Room not found", id }, 404);
 
-      let body: unknown;
-      try {
-        body = await c.req.json();
-      } catch {
-        return c.json({ error: "Invalid JSON body" }, 400);
-      }
+      const body = await this.readJsonBody(c);
+      if (body instanceof Response) return body;
       if (body === null || typeof body !== "object" || Array.isArray(body)) {
         return c.json({ error: "Command body must be a JSON object of properties" }, 400);
       }
@@ -851,12 +819,9 @@ export class HttpServer {
       if (!this.roomManager) return c.json({ error: "Not available" }, 503);
       const qualifiedId = decodeURIComponent(c.req.param("qualifiedId"));
 
-      let body: { roomId?: unknown };
-      try {
-        body = await c.req.json();
-      } catch {
-        return c.json({ error: "Invalid JSON body" }, 400);
-      }
+      const raw = await this.readJsonBody(c);
+      if (raw instanceof Response) return raw;
+      const body = raw as { roomId?: unknown };
       if (typeof body.roomId !== "string" || body.roomId.length === 0) {
         return c.json({ error: "Body must be { roomId: string }" }, 400);
       }
