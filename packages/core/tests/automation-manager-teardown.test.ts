@@ -1,6 +1,7 @@
 import { describe, expect, it, mock } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import type { ZigbeeDevice } from "@ts-ha/shared/types";
 import pino from "pino";
 import { Automation, type Trigger, type TriggerContext } from "../src/automation.js";
 import { AutomationManager } from "../src/automation-manager.js";
@@ -35,6 +36,7 @@ class TestAutomation extends Automation {
   readonly name: string;
   readonly triggers: Trigger[];
   readonly onStopFn: () => Promise<void>;
+  readonly executeFn = mock((_context: TriggerContext) => Promise.resolve());
 
   constructor(
     name: string,
@@ -47,7 +49,9 @@ class TestAutomation extends Automation {
     this.onStopFn = onStopFn;
   }
 
-  async execute(_context: TriggerContext): Promise<void> {}
+  async execute(context: TriggerContext): Promise<void> {
+    return this.executeFn(context);
+  }
 
   async onStop(): Promise<void> {
     await this.onStopFn();
@@ -403,5 +407,46 @@ describe("AutomationManager trigger teardown", () => {
     expect(result).toEqual({ status: "started" });
     expect(mocks.registerWebhook).not.toHaveBeenCalled();
     expect(mocks.removeWebhook).not.toHaveBeenCalled();
+  });
+
+  it("device_state handler resolves devices through the registry captured at wiring time", async () => {
+    // scenario: Missing Dependencies Skip Wiring And Add No Cleanup
+    const device: ZigbeeDevice = {
+      ieee_address: "0xbulb",
+      friendly_name: "bulb",
+      type: "Router",
+      supported: true,
+      disabled: false,
+      interview_state: "SUCCESSFUL",
+      definition: null,
+    };
+    let capturedHandler: DeviceStateChangeHandler | undefined;
+    const getDevice = mock((_friendlyName: string) => device);
+    const registry = {
+      getDevice,
+      onDeviceStateChange: mock((_friendlyName: string, handler: DeviceStateChangeHandler) => {
+        capturedHandler = handler;
+      }),
+      offDeviceStateChange: mock(() => {}),
+      onDeviceAdded: mock(() => {}),
+      offDeviceAdded: mock(() => {}),
+      onDeviceRemoved: mock(() => {}),
+      offDeviceRemoved: mock(() => {}),
+    } as unknown as DeviceRegistry;
+    const mocks = createMocks();
+    const manager = createManager(mocks, { deviceRegistry: registry });
+    const auto = new TestAutomation("captured-registry", [
+      { type: "device_state", friendlyName: "bulb" },
+    ]);
+
+    await manager.register(auto);
+    // Simulate the manager's field changing after wiring; the closure must keep the
+    // non-null registry it captured when the trigger was registered.
+    Reflect.set(manager, "deviceRegistry", null);
+    capturedHandler?.({ state: "ON" }, undefined);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(getDevice).toHaveBeenCalledWith("bulb");
+    expect(auto.executeFn).toHaveBeenCalledTimes(1);
   });
 });

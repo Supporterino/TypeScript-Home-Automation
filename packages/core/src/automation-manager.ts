@@ -470,7 +470,7 @@ export class AutomationManager {
         const registry = this.deviceRegistry;
         const { friendlyName } = trigger;
         const handler: DeviceStateChangeHandler = (state, _prev) => {
-          const device = this.deviceRegistry?.getDevice(friendlyName);
+          const device = registry.getDevice(friendlyName);
           if (!device) {
             childLogger.debug(
               { friendlyName },
