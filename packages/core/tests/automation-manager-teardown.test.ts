@@ -70,6 +70,23 @@ class HookB extends Automation {
   async execute(): Promise<void> {}
 }
 
+class RestartableAutomation extends Automation {
+  static readonly started: RestartableAutomation[] = [];
+  static readonly stopped: RestartableAutomation[] = [];
+  readonly name = "restartable";
+  readonly triggers: Trigger[] = [{ type: "mqtt", topic: "zigbee2mqtt/restartable" }];
+
+  async execute(): Promise<void> {}
+
+  async onStart(): Promise<void> {
+    RestartableAutomation.started.push(this);
+  }
+
+  async onStop(): Promise<void> {
+    RestartableAutomation.stopped.push(this);
+  }
+}
+
 function createMocks() {
   const events: string[] = [];
 
@@ -234,8 +251,15 @@ describe("AutomationManager trigger teardown", () => {
       onStopFn,
     );
 
+    const cleanups = (manager as unknown as { cleanups: Map<Automation, (() => void)[]> }).cleanups;
     await manager.register(auto);
+    const wiredCleanups = cleanups.get(auto);
+    expect(wiredCleanups).toHaveLength(7);
+    for (const cleanup of wiredCleanups ?? []) {
+      expect(typeof cleanup).toBe("function");
+    }
     await manager.stop("all-triggers");
+    expect(cleanups.has(auto)).toBe(false);
 
     // MQTT: subscribed and unsubscribed with the exact same topic and handler.
     expect(mocks.subscribe).toHaveBeenCalledTimes(1);
@@ -380,18 +404,47 @@ describe("AutomationManager trigger teardown", () => {
     expect(manager.getAutomation("hook-a")?.enabled).toBe(true);
   });
 
-  it("records the internal patch changeset for @ts-ha/core only", async () => {
-    // scenario: Existing Surface And Formats Are Preserved
-    const changeset = await readFile(
-      resolve(import.meta.dir, "../../../.changeset/calm-wires-triggers.md"),
-      "utf-8",
-    );
-    const frontmatter = changeset.match(/^---\n([\s\S]*?)\n---/);
-    expect(frontmatter?.[1]?.trim()).toBe('"@ts-ha/core": patch');
-    expect(changeset).toContain("six parallel trigger-teardown maps");
-    expect(changeset).toContain(
-      "there is no public API, behavior, configuration, contract, or dependency change",
-    );
+  it("disable and enable cycles rewrite cleanups", async () => {
+    // scenario: Disable and enable cycles rewrite cleanups
+    RestartableAutomation.started.length = 0;
+    RestartableAutomation.stopped.length = 0;
+    const mocks = createMocks();
+    const manager = createManager(mocks);
+    const cleanups = (manager as unknown as { cleanups: Map<Automation, (() => void)[]> }).cleanups;
+
+    const original = new RestartableAutomation();
+    await manager.register(original);
+    expect(mocks.subscribe).toHaveBeenCalledTimes(1);
+    const firstHandler = mocks.subscribe.mock.calls[0]?.[1];
+    expect(typeof firstHandler).toBe("function");
+    expect(cleanups.get(original)).toHaveLength(1);
+
+    expect(await manager.stop("restartable")).toBe("stopped");
+    expect(mocks.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(mocks.unsubscribe.mock.calls[0]?.[1]).toBe(firstHandler);
+    expect(cleanups.has(original)).toBe(false);
+    expect(RestartableAutomation.stopped).toEqual([original]);
+
+    expect(await manager.start("restartable")).toEqual({ status: "started" });
+    expect(mocks.subscribe).toHaveBeenCalledTimes(2);
+    const freshHandler = mocks.subscribe.mock.calls[1]?.[1];
+    expect(typeof freshHandler).toBe("function");
+    expect(freshHandler).not.toBe(firstHandler);
+    const fresh = RestartableAutomation.started[1];
+    expect(fresh).toBeInstanceOf(RestartableAutomation);
+    expect(fresh).not.toBe(original);
+    expect(fresh ? cleanups.get(fresh) : undefined).toHaveLength(1);
+
+    expect(await manager.stop("restartable")).toBe("stopped");
+    expect(mocks.unsubscribe).toHaveBeenCalledTimes(2);
+    expect(mocks.unsubscribe.mock.calls[1]?.[1]).toBe(freshHandler);
+    expect(mocks.unsubscribe.mock.calls[1]?.[1]).not.toBe(firstHandler);
+    expect(
+      mocks.unsubscribe.mock.calls.filter(([, handler]) => handler === firstHandler),
+    ).toHaveLength(1);
+    expect(cleanups.has(original)).toBe(false);
+    expect(fresh ? cleanups.has(fresh) : true).toBe(false);
+    expect(RestartableAutomation.stopped).toEqual([original, fresh]);
   });
 
   it("identical declared webhook paths raise no conflict error when httpServer is null", async () => {
