@@ -95,23 +95,8 @@ interface AutomationRecord {
  */
 export class AutomationManager {
   private records: AutomationRecord[] = [];
-  /** Track MQTT handlers so we can cleanly unsubscribe on shutdown. */
-  private mqttHandlers: Map<Automation, { topic: string; handler: MqttMessageHandler }[]> =
-    new Map();
-  /** Track state handlers so we can cleanly unsubscribe on shutdown. */
-  private stateHandlers: Map<Automation, { key: string; handler: StateChangeHandler }[]> =
-    new Map();
-  /** Track webhook paths so we can cleanly remove on shutdown. */
-  private webhookPaths: Map<Automation, string[]> = new Map();
-  /** Track device state handlers so we can cleanly unsubscribe on shutdown. */
-  private deviceStateHandlers: Map<
-    Automation,
-    { friendlyName: string; handler: DeviceStateChangeHandler }[]
-  > = new Map();
-  /** Track device-joined handlers so we can cleanly unsubscribe on shutdown. */
-  private deviceJoinedHandlers: Map<Automation, DeviceAddedHandler[]> = new Map();
-  /** Track device-left handlers so we can cleanly unsubscribe on shutdown. */
-  private deviceLeftHandlers: Map<Automation, DeviceRemovedHandler[]> = new Map();
+  /** Per-automation cleanup closures, run in registration order on teardown. */
+  private readonly cleanups: Map<Automation, (() => void)[]> = new Map();
 
   /**
    * Execution history, observed state writes, and completion broadcasts for every
@@ -391,17 +376,13 @@ export class AutomationManager {
   private async wireAndStart(automation: Automation): Promise<void> {
     const childLogger = this.logger.child({ automation: automation.name });
 
-    const mqttHandlers: { topic: string; handler: MqttMessageHandler }[] = [];
-    const stateHandlers: { key: string; handler: StateChangeHandler }[] = [];
-    const webhookPaths: string[] = [];
-    const deviceStateHandlers: { friendlyName: string; handler: DeviceStateChangeHandler }[] = [];
-    const deviceJoinedHandlers: DeviceAddedHandler[] = [];
-    const deviceLeftHandlers: DeviceRemovedHandler[] = [];
+    const cleanups: (() => void)[] = [];
 
     for (let i = 0; i < automation.triggers.length; i++) {
       const trigger = automation.triggers[i];
 
       if (trigger.type === "mqtt") {
+        const topic = trigger.topic;
         const handler: MqttMessageHandler = (topic, payload) => {
           if (trigger.filter && !trigger.filter(payload)) {
             return;
@@ -413,8 +394,8 @@ export class AutomationManager {
           });
         };
 
-        this.mqtt.subscribe(trigger.topic, handler);
-        mqttHandlers.push({ topic: trigger.topic, handler });
+        this.mqtt.subscribe(topic, handler);
+        cleanups.push(() => this.mqtt.unsubscribe(topic, handler));
         childLogger.debug({ topic: trigger.topic }, "Registered MQTT trigger");
       } else if (trigger.type === "cron") {
         const jobId = `${automation.name}:cron:${i}`;
@@ -431,8 +412,10 @@ export class AutomationManager {
             );
           });
         });
+        cleanups.push(() => this.cron.removeByPrefix(`${automation.name}:`));
         childLogger.debug({ expression: trigger.expression }, "Registered cron trigger");
       } else if (trigger.type === "state") {
+        const key = trigger.key;
         const handler: StateChangeHandler = (key, newValue, oldValue) => {
           if (trigger.filter && !trigger.filter(newValue, oldValue)) {
             return;
@@ -444,8 +427,8 @@ export class AutomationManager {
           });
         };
 
-        this.stateManager.onChange(trigger.key, handler);
-        stateHandlers.push({ key: trigger.key, handler });
+        this.stateManager.onChange(key, handler);
+        cleanups.push(() => this.stateManager.offChange(key, handler));
         childLogger.debug({ key: trigger.key }, "Registered state trigger");
       } else if (trigger.type === "webhook") {
         if (!this.httpServer) {
@@ -456,8 +439,10 @@ export class AutomationManager {
           continue;
         }
 
+        const httpServer = this.httpServer;
+        const path = trigger.path;
         const methods = trigger.methods ?? ["POST"];
-        this.httpServer.registerWebhook(trigger.path, methods, (ctx) => {
+        httpServer.registerWebhook(path, methods, (ctx) => {
           childLogger.info({ path: trigger.path, method: ctx.method }, "Webhook trigger fired");
           return this.runExecution(automation, {
             type: "webhook",
@@ -471,7 +456,7 @@ export class AutomationManager {
           });
         });
 
-        webhookPaths.push(trigger.path);
+        cleanups.push(() => httpServer.removeWebhook(path));
         childLogger.debug({ path: trigger.path, methods }, "Registered webhook trigger");
       } else if (trigger.type === "device_state") {
         if (!this.deviceRegistry) {
@@ -482,6 +467,7 @@ export class AutomationManager {
           continue;
         }
 
+        const registry = this.deviceRegistry;
         const { friendlyName } = trigger;
         const handler: DeviceStateChangeHandler = (state, _prev) => {
           const device = this.deviceRegistry?.getDevice(friendlyName);
@@ -508,8 +494,8 @@ export class AutomationManager {
           });
         };
 
-        this.deviceRegistry.onDeviceStateChange(friendlyName, handler);
-        deviceStateHandlers.push({ friendlyName, handler });
+        registry.onDeviceStateChange(friendlyName, handler);
+        cleanups.push(() => registry.offDeviceStateChange(friendlyName, handler));
         childLogger.debug({ friendlyName }, "Registered device_state trigger");
       } else if (trigger.type === "device_joined") {
         if (!this.deviceRegistry) {
@@ -520,6 +506,7 @@ export class AutomationManager {
           continue;
         }
 
+        const registry = this.deviceRegistry;
         const handler: DeviceAddedHandler = (device) => {
           if (trigger.friendlyName && device.friendly_name !== trigger.friendlyName) {
             return;
@@ -534,8 +521,8 @@ export class AutomationManager {
           });
         };
 
-        this.deviceRegistry.onDeviceAdded(handler);
-        deviceJoinedHandlers.push(handler);
+        registry.onDeviceAdded(handler);
+        cleanups.push(() => registry.offDeviceAdded(handler));
         childLogger.debug(
           { friendlyName: trigger.friendlyName ?? "*" },
           "Registered device_joined trigger",
@@ -549,6 +536,7 @@ export class AutomationManager {
           continue;
         }
 
+        const registry = this.deviceRegistry;
         const handler: DeviceRemovedHandler = (device) => {
           if (trigger.friendlyName && device.friendly_name !== trigger.friendlyName) {
             return;
@@ -563,8 +551,8 @@ export class AutomationManager {
           });
         };
 
-        this.deviceRegistry.onDeviceRemoved(handler);
-        deviceLeftHandlers.push(handler);
+        registry.onDeviceRemoved(handler);
+        cleanups.push(() => registry.offDeviceRemoved(handler));
         childLogger.debug(
           { friendlyName: trigger.friendlyName ?? "*" },
           "Registered device_left trigger",
@@ -572,12 +560,7 @@ export class AutomationManager {
       }
     }
 
-    this.mqttHandlers.set(automation, mqttHandlers);
-    this.stateHandlers.set(automation, stateHandlers);
-    this.webhookPaths.set(automation, webhookPaths);
-    this.deviceStateHandlers.set(automation, deviceStateHandlers);
-    this.deviceJoinedHandlers.set(automation, deviceJoinedHandlers);
-    this.deviceLeftHandlers.set(automation, deviceLeftHandlers);
+    this.cleanups.set(automation, cleanups);
 
     try {
       await automation.onStart();
@@ -594,44 +577,11 @@ export class AutomationManager {
    * and device listeners — then invoke `onStop()` best-effort (errors are swallowed).
    */
   private async unwireAndStop(automation: Automation): Promise<void> {
-    const mqttH = this.mqttHandlers.get(automation) ?? [];
-    for (const { topic, handler } of mqttH) {
-      this.mqtt.unsubscribe(topic, handler);
+    const cleanups = this.cleanups.get(automation) ?? [];
+    for (const cleanup of cleanups) {
+      cleanup();
     }
-
-    const stateH = this.stateHandlers.get(automation) ?? [];
-    for (const { key, handler } of stateH) {
-      this.stateManager.offChange(key, handler);
-    }
-
-    const webhookP = this.webhookPaths.get(automation) ?? [];
-    for (const path of webhookP) {
-      this.httpServer?.removeWebhook(path);
-    }
-
-    const deviceStateH = this.deviceStateHandlers.get(automation) ?? [];
-    for (const { friendlyName, handler } of deviceStateH) {
-      this.deviceRegistry?.offDeviceStateChange(friendlyName, handler);
-    }
-
-    const deviceJoinedH = this.deviceJoinedHandlers.get(automation) ?? [];
-    for (const handler of deviceJoinedH) {
-      this.deviceRegistry?.offDeviceAdded(handler);
-    }
-
-    const deviceLeftH = this.deviceLeftHandlers.get(automation) ?? [];
-    for (const handler of deviceLeftH) {
-      this.deviceRegistry?.offDeviceRemoved(handler);
-    }
-
-    this.cron.removeByPrefix(`${automation.name}:`);
-
-    this.mqttHandlers.delete(automation);
-    this.stateHandlers.delete(automation);
-    this.webhookPaths.delete(automation);
-    this.deviceStateHandlers.delete(automation);
-    this.deviceJoinedHandlers.delete(automation);
-    this.deviceLeftHandlers.delete(automation);
+    this.cleanups.delete(automation);
 
     try {
       await automation.onStop();
@@ -645,9 +595,14 @@ export class AutomationManager {
    * webhook path already claimed by a different active automation.
    */
   private assertNoWebhookConflict(automation: Automation): void {
+    if (!this.httpServer) return;
+
     const claimedBy = new Map<string, string>();
-    for (const [other, paths] of this.webhookPaths) {
-      for (const path of paths) claimedBy.set(path, other.name);
+    for (const record of this.records) {
+      if (record.instance === null || record.name === automation.name) continue;
+      for (const trigger of record.triggers) {
+        if (trigger.type === "webhook") claimedBy.set(trigger.path, record.name);
+      }
     }
 
     for (const trigger of automation.triggers) {
