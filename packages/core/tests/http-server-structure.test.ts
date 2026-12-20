@@ -336,6 +336,49 @@ describe("Layered App Builder", () => {
 });
 
 describe("Per-Domain Route Registrars", () => {
+  it("Route inventory is unchanged", async () => {
+    const { server, state } = createServerWithState();
+    server.setManagers(state, createAutomationManagerMock().manager, new LogBuffer(100));
+    server.setRoomManager(createRoomManagerMock().manager);
+    server.setWallManager(createWallManagerMock().manager);
+    server.setDeviceSources(createDeviceSourcesMock().sources);
+
+    const inventory: Array<{ method: string; path: string; status: number }> = [
+      { method: "GET", path: "/healthz", status: 200 },
+      { method: "GET", path: "/readyz", status: 503 },
+      { method: "GET", path: "/api/status", status: 503 },
+      { method: "GET", path: "/api/automations", status: 200 },
+      { method: "GET", path: "/api/state", status: 200 },
+      { method: "PUT", path: "/api/state/flag", status: 200 },
+      { method: "GET", path: "/api/state/flag", status: 200 },
+      { method: "DELETE", path: "/api/state/flag", status: 200 },
+      { method: "GET", path: "/api/logs", status: 200 },
+      { method: "GET", path: "/api/devices", status: 410 },
+      { method: "GET", path: "/api/devices/plug", status: 410 },
+      { method: "GET", path: "/api/device-catalog", status: 200 },
+      { method: "GET", path: "/api/rooms", status: 200 },
+      { method: "GET", path: "/api/rooms/unassigned", status: 200 },
+      { method: "GET", path: "/api/walls", status: 200 },
+      { method: "GET", path: "/api/energy", status: 503 },
+      { method: "GET", path: "/api/weather", status: 404 },
+    ];
+
+    for (const entry of inventory) {
+      const init: RequestInit | undefined =
+        entry.method === "GET"
+          ? undefined
+          : entry.method === "PUT"
+            ? {
+                method: entry.method,
+                body: "true",
+                headers: { "content-type": "application/json" },
+              }
+            : { method: entry.method };
+      const res = await req(server, entry.path, init);
+      expect(res.status).toBe(entry.status);
+    }
+  });
+
   it("Room literal path stays ahead of the room id route", () => {
     const unassignedIndex = roomRoutesBlock.indexOf('app.get("/api/rooms/unassigned"');
     const idIndex = roomRoutesBlock.search(/app\.(?:get|post|put|delete)\("\/api\/rooms\/:id/);
