@@ -262,14 +262,37 @@ export class HttpServer {
       return cookieVal === this.token;
     };
 
-    // ── Health probes (unauthenticated) ─────────────────────────────────────
+    // Health and webhook stay unauthenticated; every API registrar runs after auth.
+    this.registerHealthRoutes(app);
+    this.registerWebhookRoutes(app);
 
+    app.use("/api/*", async (c, next) => {
+      if (!isAuthorized(c)) return c.json({ error: "Unauthorized" }, 401);
+      return next();
+    });
+
+    this.registerStatusRoutes(app);
+    this.registerAutomationRoutes(app);
+    this.registerStateAndLogRoutes(app);
+    this.registerDeviceRoutes(app);
+    this.registerRoomRoutes(app);
+    this.registerWallRoutes(app);
+    this.registerEnergyAndWeatherRoutes(app);
+
+    return app;
+  }
+
+  // ── Health probes (unauthenticated) ───────────────────────────────────────
+
+  private registerHealthRoutes(app: Hono): void {
     app.get("/healthz", (c) => c.json({ status: "ok" }));
 
     app.get("/readyz", (c) => this.readinessResponse(c));
+  }
 
-    // ── Webhooks (unauthenticated) ──────────────────────────────────────────
+  // ── Webhooks (unauthenticated) ────────────────────────────────────────────
 
+  private registerWebhookRoutes(app: Hono): void {
     app.all("/webhook/*", async (c) => {
       const webhookPath = c.req.path.slice("/webhook/".length);
       const route = this.webhookRoutes.get(webhookPath);
@@ -313,20 +336,17 @@ export class HttpServer {
         return c.json({ error: "Internal error" }, 500);
       }
     });
+  }
 
-    // ── API auth middleware ─────────────────────────────────────────────────
+  // ── API: Status ───────────────────────────────────────────────────────────
 
-    app.use("/api/*", async (c, next) => {
-      if (!isAuthorized(c)) return c.json({ error: "Unauthorized" }, 401);
-      return next();
-    });
-
-    // ── API: Status ─────────────────────────────────────────────────────────
-
+  private registerStatusRoutes(app: Hono): void {
     app.get("/api/status", (c) => this.readinessResponse(c));
+  }
 
-    // ── API: Automations ────────────────────────────────────────────────────
+  // ── API: Automations ──────────────────────────────────────────────────────
 
+  private registerAutomationRoutes(app: Hono): void {
     app.get("/api/automations", (c) => {
       if (!this.automationManager) return c.json({ error: "Not available" }, 503);
       const automations = this.automationManager.listAutomations();
@@ -483,7 +503,11 @@ export class HttpServer {
         return c.json({ error: "Execution failed" }, 500);
       }
     });
+  }
 
+  // ── API: State, logs, events ──────────────────────────────────────────────
+
+  private registerStateAndLogRoutes(app: Hono): void {
     // ── API: State ──────────────────────────────────────────────────────────
 
     app.get("/api/state", (c) => {
@@ -561,7 +585,11 @@ export class HttpServer {
       if (!this.eventStreamHub) return c.json({ error: "Not available" }, 503);
       return this.eventStreamHub.open();
     });
+  }
 
+  // ── API: Device catalog, room assignment, visibility ─────────────────────
+
+  private registerDeviceRoutes(app: Hono): void {
     // ── API: Unified device catalog ───────────────────────────────────────────
     //
     // `GET /api/devices` and `/api/devices/:friendlyName` are removed; the unified
@@ -623,7 +651,56 @@ export class HttpServer {
       }
     });
 
-    // ── API: Rooms ──────────────────────────────────────────────────────────
+    // Assign/unassign a device's room, addressed by qualified identifier and
+    // served under device-catalog since a device belongs to at most one room.
+    app.put("/api/device-catalog/:qualifiedId/room", async (c) => {
+      if (!this.roomManager) return c.json({ error: "Not available" }, 503);
+      const qualifiedId = decodeURIComponent(c.req.param("qualifiedId"));
+
+      const raw = await this.readJsonBody(c);
+      if (raw instanceof Response) return raw;
+      const body = raw as { roomId?: unknown };
+      if (typeof body.roomId !== "string" || body.roomId.length === 0) {
+        return c.json({ error: "Body must be { roomId: string }" }, 400);
+      }
+
+      const result = this.roomManager.assignDevice(qualifiedId, body.roomId);
+      if (result === "room_not_found") {
+        return c.json({ error: "Room not found", roomId: body.roomId }, 404);
+      }
+      return c.json({ qualifiedId, roomId: body.roomId });
+    });
+
+    app.delete("/api/device-catalog/:qualifiedId/room", (c) => {
+      if (!this.roomManager) return c.json({ error: "Not available" }, 503);
+      const qualifiedId = decodeURIComponent(c.req.param("qualifiedId"));
+      this.roomManager.unassignDevice(qualifiedId);
+      return c.json({ qualifiedId, roomId: null });
+    });
+
+    // ── API: Device visibility ─────────────────────────────────────────────
+    //
+    // A device's hidden flag, addressed by qualified identifier. Idempotent in
+    // both directions and settable even for an unknown qualified id.
+
+    app.put("/api/device-catalog/:qualifiedId/hidden", (c) => {
+      if (!this.deviceVisibility) return c.json({ error: "Not available" }, 503);
+      const qualifiedId = decodeURIComponent(c.req.param("qualifiedId"));
+      this.deviceVisibility.hide(qualifiedId);
+      return c.json({ qualifiedId, hidden: true });
+    });
+
+    app.delete("/api/device-catalog/:qualifiedId/hidden", (c) => {
+      if (!this.deviceVisibility) return c.json({ error: "Not available" }, 503);
+      const qualifiedId = decodeURIComponent(c.req.param("qualifiedId"));
+      this.deviceVisibility.unhide(qualifiedId);
+      return c.json({ qualifiedId, hidden: false });
+    });
+  }
+
+  // ── API: Rooms ────────────────────────────────────────────────────────────
+
+  private registerRoomRoutes(app: Hono): void {
     //
     // User-defined rooms grouping devices across every device source.
 
@@ -684,7 +761,46 @@ export class HttpServer {
       return c.json({ id, deleted: true });
     });
 
-    // ── API: Walls ──────────────────────────────────────────────────────────
+    // Issue one command to every room member whose capabilities permit the
+    // property. Best-effort: a member's failure never aborts the batch.
+    app.post("/api/rooms/:id/command", async (c) => {
+      if (!this.roomManager || !this.deviceSources) {
+        return c.json({ error: "Not available" }, 503);
+      }
+
+      const id = decodeURIComponent(c.req.param("id"));
+      const room = this.roomManager.listRooms().find((candidate) => candidate.id === id);
+      if (!room) return c.json({ error: "Room not found", id }, 404);
+
+      const body = await this.readJsonBody(c);
+      if (body instanceof Response) return body;
+      if (body === null || typeof body !== "object" || Array.isArray(body)) {
+        return c.json({ error: "Command body must be a JSON object of properties" }, 400);
+      }
+
+      const command = body as Record<string, unknown>;
+      const requestedProperties = Object.keys(command);
+      const results: RoomBatchCommandResponse = [];
+
+      for (const member of room.members) {
+        results.push({
+          qualifiedId: member.qualifiedId,
+          outcome: await this.dispatchRoomMember(
+            member.qualifiedId,
+            member.device?.capabilities ?? null,
+            command,
+            requestedProperties,
+          ),
+        });
+      }
+
+      return c.json(results);
+    });
+  }
+
+  // ── API: Walls ────────────────────────────────────────────────────────────
+
+  private registerWallRoutes(app: Hono): void {
     //
     // Named wall profiles for the full-bleed wall surface, addressed by name;
     // the config is validated on write inside `WallManager`.
@@ -776,89 +892,11 @@ export class HttpServer {
       if (result === "not_found") return c.json({ error: "Wall not found", name }, 404);
       return c.json({ name, deleted: true });
     });
+  }
 
-    // Issue one command to every room member whose capabilities permit the
-    // property. Best-effort: a member's failure never aborts the batch.
-    app.post("/api/rooms/:id/command", async (c) => {
-      if (!this.roomManager || !this.deviceSources) {
-        return c.json({ error: "Not available" }, 503);
-      }
+  // ── API: Energy and weather ──────────────────────────────────────────────
 
-      const id = decodeURIComponent(c.req.param("id"));
-      const room = this.roomManager.listRooms().find((candidate) => candidate.id === id);
-      if (!room) return c.json({ error: "Room not found", id }, 404);
-
-      const body = await this.readJsonBody(c);
-      if (body instanceof Response) return body;
-      if (body === null || typeof body !== "object" || Array.isArray(body)) {
-        return c.json({ error: "Command body must be a JSON object of properties" }, 400);
-      }
-
-      const command = body as Record<string, unknown>;
-      const requestedProperties = Object.keys(command);
-      const results: RoomBatchCommandResponse = [];
-
-      for (const member of room.members) {
-        results.push({
-          qualifiedId: member.qualifiedId,
-          outcome: await this.dispatchRoomMember(
-            member.qualifiedId,
-            member.device?.capabilities ?? null,
-            command,
-            requestedProperties,
-          ),
-        });
-      }
-
-      return c.json(results);
-    });
-
-    // Assign/unassign a device's room, addressed by qualified identifier and
-    // served under device-catalog since a device belongs to at most one room.
-    app.put("/api/device-catalog/:qualifiedId/room", async (c) => {
-      if (!this.roomManager) return c.json({ error: "Not available" }, 503);
-      const qualifiedId = decodeURIComponent(c.req.param("qualifiedId"));
-
-      const raw = await this.readJsonBody(c);
-      if (raw instanceof Response) return raw;
-      const body = raw as { roomId?: unknown };
-      if (typeof body.roomId !== "string" || body.roomId.length === 0) {
-        return c.json({ error: "Body must be { roomId: string }" }, 400);
-      }
-
-      const result = this.roomManager.assignDevice(qualifiedId, body.roomId);
-      if (result === "room_not_found") {
-        return c.json({ error: "Room not found", roomId: body.roomId }, 404);
-      }
-      return c.json({ qualifiedId, roomId: body.roomId });
-    });
-
-    app.delete("/api/device-catalog/:qualifiedId/room", (c) => {
-      if (!this.roomManager) return c.json({ error: "Not available" }, 503);
-      const qualifiedId = decodeURIComponent(c.req.param("qualifiedId"));
-      this.roomManager.unassignDevice(qualifiedId);
-      return c.json({ qualifiedId, roomId: null });
-    });
-
-    // ── API: Device visibility ─────────────────────────────────────────────
-    //
-    // A device's hidden flag, addressed by qualified identifier. Idempotent in
-    // both directions and settable even for an unknown qualified id.
-
-    app.put("/api/device-catalog/:qualifiedId/hidden", (c) => {
-      if (!this.deviceVisibility) return c.json({ error: "Not available" }, 503);
-      const qualifiedId = decodeURIComponent(c.req.param("qualifiedId"));
-      this.deviceVisibility.hide(qualifiedId);
-      return c.json({ qualifiedId, hidden: true });
-    });
-
-    app.delete("/api/device-catalog/:qualifiedId/hidden", (c) => {
-      if (!this.deviceVisibility) return c.json({ error: "Not available" }, 503);
-      const qualifiedId = decodeURIComponent(c.req.param("qualifiedId"));
-      this.deviceVisibility.unhide(qualifiedId);
-      return c.json({ qualifiedId, hidden: false });
-    });
-
+  private registerEnergyAndWeatherRoutes(app: Hono): void {
     // ── API: Energy ─────────────────────────────────────────────────────────
     //
     // The aggregated home energy view. `503` is purely defensive — the engine
@@ -904,8 +942,6 @@ export class HttpServer {
         return c.json({ error: "Weather service unavailable" }, 502);
       }
     });
-
-    return app;
   }
 
   /**
