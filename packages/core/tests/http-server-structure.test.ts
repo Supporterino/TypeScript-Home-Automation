@@ -14,6 +14,7 @@ import type { WallManager } from "../src/wall-manager.js";
 const logger = pino({ level: "silent" });
 
 const source = readFileSync(new URL("../src/http/http-server.ts", import.meta.url), "utf8");
+const indexSource = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
 
 const REGISTRAR_NAMES = [
   "registerHealthRoutes",
@@ -367,6 +368,12 @@ describe("Shared JSON Body Reader", () => {
     expect(readJsonBodyBlock.match(/c\.req\.json\(\)/g) ?? []).toHaveLength(1);
     expect(webhookRoutesBlock.match(/c\.req\.json\(\)/g) ?? []).toHaveLength(1);
     expect(source.match(/["']Invalid JSON body["']/g) ?? []).toHaveLength(1);
+    expect(readJsonBodyBlock).toContain('"Invalid JSON body"');
+
+    const returningCalls = source.match(
+      /await this\.readJsonBody\(c\);\s*\n\s*if \((\w+) instanceof Response\) return \1;/g,
+    );
+    expect(returningCalls ?? []).toHaveLength(10);
   });
 
   for (const testCase of malformedBodyCases) {
@@ -417,11 +424,15 @@ describe("Single Readiness Response", () => {
     expect(source.match(/process\.env\.TZ\s*\?\?\s*null/g) ?? []).toHaveLength(1);
     expect(readinessResponseBlock).toMatch(/process\.env\.TZ\s*\?\?\s*null/);
     expect(source.match(/this\.readinessResponse\(c\)/g) ?? []).toHaveLength(2);
-    expect(healthRoutesBlock).toContain("this.readinessResponse(c)");
-    expect(statusRoutesBlock).toContain("this.readinessResponse(c)");
+    expect(healthRoutesBlock).toContain('app.get("/readyz", (c) => this.readinessResponse(c));');
+    expect(statusRoutesBlock).toContain(
+      'app.get("/api/status", (c) => this.readinessResponse(c));',
+    );
   });
 
   it("Both probes return the identical payload", async () => {
+    const expectedTz = process.env.TZ ?? null;
+    const expectedKeys = ["checks", "startedAt", "status", "tz"];
     const readyServer = new HttpServer(8080, createMockMqtt(true), "", logger);
     readyServer.setEngineStarted(true);
     const readyRes = await req(readyServer, "/readyz");
@@ -433,7 +444,8 @@ describe("Single Readiness Response", () => {
     expect(readyBody.status).toBe("ready");
     expect(readyBody.checks).toEqual({ mqtt: true, engine: true });
     expect(readyBody).toHaveProperty("startedAt");
-    expect(readyBody).toHaveProperty("tz");
+    expect(readyBody.tz).toBe(expectedTz);
+    expect(Object.keys(readyBody).sort()).toEqual(expectedKeys);
 
     const notReadyServer = new HttpServer(8080, createMockMqtt(true), "", logger);
     const notReadyRes = await req(notReadyServer, "/readyz");
@@ -445,7 +457,8 @@ describe("Single Readiness Response", () => {
     expect(notReadyBody.status).toBe("not ready");
     expect(notReadyBody.checks).toEqual({ mqtt: true, engine: false });
     expect(notReadyBody.startedAt).toBeNull();
-    expect(notReadyBody).toHaveProperty("tz");
+    expect(notReadyBody.tz).toBe(expectedTz);
+    expect(Object.keys(notReadyBody).sort()).toEqual(expectedKeys);
 
     const mqttDownServer = new HttpServer(8080, createMockMqtt(false), "", logger);
     mqttDownServer.setEngineStarted(true);
@@ -457,6 +470,8 @@ describe("Single Readiness Response", () => {
     expect(await mqttDownStatusRes.json()).toEqual(mqttDownBody);
     expect(mqttDownBody.status).toBe("not ready");
     expect(mqttDownBody.checks).toEqual({ mqtt: false, engine: true });
+    expect(mqttDownBody.tz).toBe(expectedTz);
+    expect(Object.keys(mqttDownBody).sort()).toEqual(expectedKeys);
   });
 });
 
@@ -477,18 +492,18 @@ describe("Request-Time Wiring Preserved", () => {
   });
 
   it("Existing log lines and payloads are unchanged", () => {
-    const messages = [
-      "State set via API",
-      "State deleted via API",
-      "Manual trigger via API",
-      "Webhook route registered",
-      "Webhook triggered",
-      "Webhook handler error",
-      "Weather service request failed",
-      "Room batch command dispatch failed",
+    const logCalls = [
+      'this.logger.info({ key, value, previous }, "State set via API");',
+      'this.logger.info({ key }, "State deleted via API");',
+      'this.logger.info({ automation: name, type: body.type }, "Manual trigger via API");',
+      'this.logger.debug({ path, methods }, "Webhook route registered");',
+      'this.logger.info({ path: webhookPath, method: c.req.method }, "Webhook triggered");',
+      'this.logger.error({ err, path: webhookPath }, "Webhook handler error");',
+      'this.logger.error({ err, location }, "Weather service request failed");',
+      'this.logger.error({ err, qualifiedId }, "Room batch command dispatch failed");',
     ];
-    for (const message of messages) {
-      expect(source).toContain(`"${message}"`);
+    for (const call of logCalls) {
+      expect(source).toContain(call);
     }
   });
 });
@@ -500,12 +515,24 @@ describe("Behavior-Preserving Refactor Constraints", () => {
         new RegExp(`private\\s+${name}\\s*\\(\\s*app:\\s*Hono\\s*\\)\\s*:\\s*void`),
       );
     }
+    expect(source).toMatch(/^\s*private\s+buildApp\s*\(\s*\)\s*:\s*Hono\s*\{/m);
+    expect(source).toMatch(
+      /^\s*private\s+async\s+readJsonBody\s*\(\s*c:\s*Context\s*\)\s*:\s*Promise<unknown\s*\|\s*Response>/m,
+    );
+    expect(source).toMatch(
+      /^\s*private\s+readinessResponse\s*\(\s*c:\s*Context\s*\)\s*:\s*Response/m,
+    );
 
     const exportLines = source.match(/^export\s+/gm) ?? [];
     expect(exportLines).toHaveLength(3);
     expect(source).toContain("export class HttpServer");
     expect(source).toContain("export type WebhookHandler");
     expect(source).toContain("export interface WeatherEndpointDefaults");
+
+    expect(indexSource).toContain(
+      'export { HttpServer, type WebhookHandler } from "./http/http-server.js";',
+    );
+    expect(indexSource.match(/\.\/http\/http-server\.js/g) ?? []).toHaveLength(1);
   });
 
   it("Existing auth coding pattern is retained", () => {
