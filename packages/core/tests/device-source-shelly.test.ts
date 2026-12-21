@@ -43,9 +43,8 @@ interface RoutedHttpMockOptions {
 }
 
 /**
- * A method-aware HTTP mock: it answers `Shelly.GetComponents`, per-channel
- * `Switch.GetStatus`/`Cover.GetStatus`, and `Shelly.GetDeviceInfo` from the
- * supplied configuration while recording every requested URL.
+ * A method-aware HTTP mock: answers `Shelly.GetComponents`, per-channel status,
+ * and `Shelly.GetDeviceInfo` from configuration while recording requested URLs.
  */
 function createRoutedHttpMock(options: RoutedHttpMockOptions = {}) {
   const calls: string[] = [];
@@ -429,10 +428,6 @@ describe("ShellyDeviceSource", () => {
 
     source.stop();
   });
-
-  // -------------------------------------------------------------------------
-  // Status seeding at subscription (tasks 2.1–2.3)
-  // -------------------------------------------------------------------------
 
   it("seeds an MQTT switch's on from its status query before any notification", async () => {
     mqttMock = createMockMqtt(undefined, {
@@ -944,10 +939,6 @@ describe("ShellyDeviceSource", () => {
     source.stop();
   });
 
-  // -------------------------------------------------------------------------
-  // Multi-component fan-out (tasks 3.1–3.10)
-  // -------------------------------------------------------------------------
-
   it("awaits component discovery for every already-registered device before start() resolves", async () => {
     const routed = createRoutedHttpMock({
       components: (host) =>
@@ -1393,10 +1384,6 @@ describe("ShellyDeviceSource", () => {
     source.stop();
   });
 
-  // -------------------------------------------------------------------------
-  // Per-channel kind composition
-  // -------------------------------------------------------------------------
-
   it("describes and commands a discovered switch component as a switch on a cover-registered device", async () => {
     const routed = createRoutedHttpMock({ components: [makeComponent("switch:0")] });
     const shelly = new ShellyService(routed.http, mqttMock.mqtt, logger);
@@ -1440,10 +1427,6 @@ describe("ShellyDeviceSource", () => {
 
     source.stop();
   });
-
-  // -------------------------------------------------------------------------
-  // Independent review fixes
-  // -------------------------------------------------------------------------
 
   it("keys mixed switch:0/cover:0 components independently without collision", async () => {
     mqttMock.setComponents([makeComponent("switch:0"), makeComponent("cover:0")]);
@@ -1982,10 +1965,6 @@ describe("ShellyDeviceSource", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// End-to-end per-channel verification
-// ---------------------------------------------------------------------------
-
 describe("ShellyDeviceSource end-to-end per-channel", () => {
   let mqttMock: ReturnType<typeof createMockMqtt>;
 
@@ -2100,10 +2079,6 @@ describe("ShellyDeviceSource end-to-end per-channel", () => {
 
     source.stop();
   });
-
-  // -------------------------------------------------------------------------
-  // Durable device state store
-  // -------------------------------------------------------------------------
 
   it("seeds enumeration from the durable store's last-known state before any observation", async () => {
     const store = new DeviceStateStore(logger, { persist: false });

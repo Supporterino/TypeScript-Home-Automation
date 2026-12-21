@@ -1,7 +1,6 @@
 /**
- * The Shelly `DeviceSource`. Expands each physical registration into one logical
- * entry per discovered `switch:N`/`cover:N` component, push-backed over MQTT and
- * polled over HTTP.
+ * The Shelly `DeviceSource`: expands each physical registration into one logical
+ * entry per discovered `switch:N`/`cover:N`, push-backed over MQTT and polled over HTTP.
  */
 
 import type {
@@ -35,7 +34,6 @@ export const DEFAULT_SHELLY_SOURCE_POLL_MS = 10000;
 interface TrackedShellyState {
   state: Record<string, unknown>;
   reachable: boolean;
-  /** Whether this channel is known to be metered from discovery or a live reading. */
   metered: boolean;
   observation: DeviceObservation;
 }
@@ -54,17 +52,13 @@ interface ShellyLogicalEntry {
   type: ShellyDeviceType;
   /** The component's configured name, or null when it has none. */
   configuredName: string | null;
-  /** Channel-qualified fallback label, used when the configured name is not usable. */
+  /** Channel-qualified fallback label. */
   defaultLabel: string;
   /** A single-component entry keeps the base registration's identity unchanged. */
   baseIdentity: boolean;
   /** Human-facing name that distinguishes the channel. */
   displayName: string;
-  /**
-   * Whether this entry is retained from a previous discovery because its channel
-   * is absent from the current inventory; retained entries are enumerated but
-   * unreachable and never commandable.
-   */
+  /** Retained from a previous discovery; enumerated but unreachable and never commandable. */
   retained: boolean;
 }
 
@@ -85,10 +79,7 @@ interface ProvisionalEntry {
   keepBaseIdentity: boolean;
 }
 
-/**
- * Pick the first candidate id not already used, falling back to a
- * deterministically suffixed variant of the last candidate.
- */
+/** Pick the first unused candidate id, or a deterministic suffixed variant. */
 function pickUniqueId(candidates: string[], used: ReadonlySet<string>): string {
   for (const candidate of candidates) {
     if (!used.has(candidate)) return candidate;
@@ -103,10 +94,7 @@ function pickUniqueId(candidates: string[], used: ReadonlySet<string>): string {
   return candidate;
 }
 
-/**
- * Keep only the keys a normalized state patch actually defines, so merging a
- * partial frame never overwrites a seeded value with `undefined`.
- */
+/** Keep only defined keys so a partial patch never overwrites a seeded value with `undefined`. */
 function definedState(state: Record<string, unknown>): Record<string, unknown> {
   const defined: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(state)) {
@@ -121,10 +109,7 @@ export class ShellyDeviceSource implements DeviceSource {
   private readonly listeners: Set<DeviceChangeListener> = new Set();
   /** Per-channel-entry state, keyed by logical device id. */
   private readonly tracked: Map<string, TrackedShellyState> = new Map();
-  /**
-   * Time each logical channel last received a push notification, keyed by
-   * `entryKey` so it survives an id re-resolution; used to drop stale seeds.
-   */
+  /** Time each logical channel last received a push, keyed by `entryKey`; drops stale seeds. */
   private readonly lastPushAt: Map<string, number> = new Map();
   /** One subscription per physical device, keyed by its registration name. */
   private readonly mqttSubscriptions: Map<string, MqttSubscriptionHandles> = new Map();
@@ -140,10 +125,7 @@ export class ShellyDeviceSource implements DeviceSource {
   private readonly discoveryInFlight: Map<string, Promise<void>> = new Map();
   private onRegisteredCb: ((device: ShellyDevice) => void) | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
-  /**
-   * Monotonic lifecycle generation, bumped by `start()` and `stop()` so an
-   * in-flight discovery cannot resume a stopped source.
-   */
+  /** Lifecycle generation bumped by `start()`/`stop()`; blocks resuming a stopped source. */
   private generation = 0;
   /** Whether the discovery sweep has completed since the last `start()`. */
   private enumerated = false;
@@ -160,7 +142,7 @@ export class ShellyDeviceSource implements DeviceSource {
     return this.shelly !== null;
   }
 
-  /** True once `start()`'s discovery sweep has resolved; the inventory is config-driven. */
+  /** True once `start()`'s discovery sweep has resolved. */
   get hasEnumerated(): boolean {
     return this.enumerated;
   }
@@ -193,7 +175,6 @@ export class ShellyDeviceSource implements DeviceSource {
     // `stop()` may have run during the await; do not let this lifecycle resume.
     if (generation !== this.generation) return;
 
-    // The inventory sweep is complete; destructive reconciliation may now run.
     this.enumerated = true;
 
     this.pollTimer = setInterval(() => {
@@ -253,7 +234,6 @@ export class ShellyDeviceSource implements DeviceSource {
         if (typeof properties.position === "number") {
           await this.shelly.coverGoToPosition(entry.id, properties.position);
         }
-        // Validation confined `action` to the declared enum; map each to its `Cover.*` primitive.
         if (properties.action === "open") {
           await this.shelly.coverOpen(entry.id);
         } else if (properties.action === "close") {
@@ -280,14 +260,7 @@ export class ShellyDeviceSource implements DeviceSource {
     return () => this.listeners.delete(listener);
   }
 
-  // ---------------------------------------------------------------------------
-  // Discovery and materialization
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Discover a physical device's components and materialize its logical entries.
-   * Idempotent: concurrent and repeated runs reuse the in-flight promise.
-   */
+  /** Discover a device's components and materialize its entries; idempotent via in-flight promise. */
   private discoverDevice(device: ShellyDevice, generation: number): Promise<void> {
     if (generation !== this.generation) return Promise.resolve();
 
@@ -320,22 +293,17 @@ export class ShellyDeviceSource implements DeviceSource {
       components = [];
     }
 
-    // `stop()` (or a fresh `start()`) may have run while discovery was in
-    // flight; do not resurrect state for a lifecycle that has ended.
+    // `stop()` (or a fresh `start()`) may have run while discovery was in flight.
     if (generation !== this.generation) return;
 
     this.discoveredComponents.set(device.name, components);
     this.rebuildEntries();
 
-    // Seed every MQTT-transport entry's current status so `start()` and late
-    // registration both enumerate complete descriptors.
+    // Seed MQTT entries' status so late registration enumerates complete descriptors.
     await this.seedMqttEntries(device.name, generation);
   }
 
-  /**
-   * Recompute the logical entry set from the latest discovery results; vanished
-   * channels are retained and marked unreachable rather than dropped.
-   */
+  /** Recompute entries from discovery; vanished channels are retained and marked unreachable. */
   private rebuildEntries(): void {
     const provisional: ProvisionalEntry[] = [];
 
@@ -348,8 +316,7 @@ export class ShellyDeviceSource implements DeviceSource {
       }
     }
 
-    // A channel carrying more than one component kind (e.g. `switch:0` and
-    // `cover:0`) cannot be disambiguated by the channel number alone.
+    // A channel with multiple component kinds (`switch:0` and `cover:0`) needs kind disambiguation.
     const ambiguousChannels = new Map<string, Set<number>>();
     for (const [baseName, components] of this.discoveredComponents) {
       const kindsByChannel = new Map<number, Set<ShellyComponentKind>>();
@@ -426,8 +393,7 @@ export class ShellyDeviceSource implements DeviceSource {
       }
     }
 
-    // Resolve ids against every base registration name and assigned id, in a
-    // deterministic order so collisions resolve identically across restarts.
+    // Resolve ids deterministically by baseName/kind/channel so collisions match across restarts.
     const orderedProvisional = [...provisional].sort((a, b) => {
       const byBaseName = a.entry.baseName.localeCompare(b.entry.baseName);
       if (byBaseName !== 0) return byBaseName;
@@ -438,7 +404,6 @@ export class ShellyDeviceSource implements DeviceSource {
     const usedIds = new Set<string>(this.registrations.keys());
     for (const provisionalEntry of orderedProvisional) {
       if (provisionalEntry.keepBaseIdentity) {
-        // A single-component entry intentionally keeps its own registration name.
         provisionalEntry.entry.id = provisionalEntry.entry.baseName;
         continue;
       }
@@ -447,8 +412,6 @@ export class ShellyDeviceSource implements DeviceSource {
       usedIds.add(id);
     }
 
-    // Materialize the merged logical entry set; display names are assigned
-    // afterwards in one pass over the complete set.
     const merged: Map<string, ShellyLogicalEntry> = new Map();
     const mergedKeys: Map<string, string> = new Map();
     for (const provisionalEntry of provisional) {
@@ -463,8 +426,7 @@ export class ShellyDeviceSource implements DeviceSource {
       );
     }
 
-    // Retain prior entries whose channel vanished; reserve their ids first and
-    // re-resolve any that collide with a live entry to a fresh unique id.
+    // Retain vanished channels; reserve their ids first and re-resolve collisions to a fresh id.
     const mergeRetained: Array<{ key: string; old: ShellyLogicalEntry }> = [];
     for (const old of this.entries.values()) {
       const key = this.entryKey(old.baseName, old.kind, old.channel);
@@ -485,8 +447,7 @@ export class ShellyDeviceSource implements DeviceSource {
           usedIds,
         );
         usedIds.add(id);
-        // Carry the retained channel's tracked state onto its new id so the
-        // live claimant of the old id starts from a clean slate.
+        // Carry tracked state to the new id so the live claimant of the old id starts clean.
         const state = this.tracked.get(old.id);
         if (state) {
           this.tracked.set(id, state);
@@ -500,8 +461,7 @@ export class ShellyDeviceSource implements DeviceSource {
       retained.push(entry);
     }
 
-    // Assign human-facing labels in one deterministic pass over the merged set
-    // so no two entries can share a label.
+    // Assign globally unique human-facing labels in one deterministic pass.
     this.resolveDisplayNames(merged.values());
 
     const removedIds = new Set(this.entries.keys());
@@ -510,9 +470,8 @@ export class ShellyDeviceSource implements DeviceSource {
     this.entryKeys.clear();
     for (const [key, id] of mergedKeys) this.entryKeys.set(key, id);
 
-    // Materialize the service-side channel records that let a command addressed
-    // by logical id thread the right RPC channel; records no longer backed by an
-    // entry are pruned.
+    // Materialize service-side channel records so logical-id commands hit the right RPC channel;
+    // records no longer backed by an entry are pruned.
     if (this.shelly) {
       const keepByBase = new Map<string, Set<string>>();
       for (const entry of this.entries.values()) {
@@ -536,8 +495,7 @@ export class ShellyDeviceSource implements DeviceSource {
             type: entry.type,
           });
         }
-        // A single-component device at channel 0 needs no channel record; drop
-        // its base id from the keep set so a stale record is pruned.
+        // A single-component channel 0 needs no channel record; drop its base id to prune stale.
         const baseEntry = this.entries.get(baseName);
         if (components.length <= 1 && baseEntry?.channel === 0) {
           keep.delete(baseName);
@@ -554,16 +512,14 @@ export class ShellyDeviceSource implements DeviceSource {
       const metered = this.componentMetered(entry);
       const existing = this.tracked.get(entry.id);
       if (!existing) {
-        // Seed metering from discovery and state/observation from the durable
-        // store, so first enumeration is complete before any poll or notification.
+        // Seed from discovery plus the durable store so first enumeration is complete.
         this.tracked.set(entry.id, this.trackedFor(entry));
       } else if (metered) {
         existing.metered = true;
       }
     }
 
-    // A retained entry is unreachable because discovery no longer reports its
-    // channel for a device it still knows about.
+    // A retained entry is unreachable while discovery still knows its device.
     for (const entry of retained) {
       if (this.discoveredComponents.has(entry.baseName)) {
         this.updateTracked(entry.id, { reachable: false });
@@ -571,10 +527,7 @@ export class ShellyDeviceSource implements DeviceSource {
     }
   }
 
-  /**
-   * Assign every entry's human-facing label in a single deterministic pass so
-   * labels are globally unique and independent of discovery order.
-   */
+  /** Assign globally unique human-facing labels in one deterministic pass. */
   private resolveDisplayNames(entries: Iterable<ShellyLogicalEntry>): void {
     const all = Array.from(entries);
     const used = new Set<string>(this.registrations.keys());
@@ -597,8 +550,7 @@ export class ShellyDeviceSource implements DeviceSource {
     });
 
     for (const entry of ordered) {
-      // Only a live single-component entry may claim the bare base identity; a
-      // retained one falls through to its channel-qualified label.
+      // Only a live single-component entry claims the bare base identity.
       if (entry.baseIdentity && !entry.retained) {
         entry.displayName = entry.baseName;
         continue;
@@ -661,10 +613,6 @@ export class ShellyDeviceSource implements DeviceSource {
       : { mode: "polled", observedAt: Date.now(), refreshIntervalMs: this.pollIntervalMs };
   }
 
-  // ---------------------------------------------------------------------------
-  // MQTT subscriptions and notification dispatch
-  // ---------------------------------------------------------------------------
-
   private addMqttSubscriptions(device: ShellyDevice): void {
     if (this.mqttSubscriptions.has(device.name)) return;
 
@@ -698,10 +646,7 @@ export class ShellyDeviceSource implements DeviceSource {
     this.mqttSubscriptions.delete(deviceName);
   }
 
-  /**
-   * Apply every recognized `switch:N`/`cover:N` key in a notification to its
-   * matching channel entry; unknown keys are ignored.
-   */
+  /** Apply `switch:N`/`cover:N` keys to live entries; skip malformed/unknown input. */
   private handleNotifyStatus(baseName: string, payload: Record<string, unknown>): void {
     if (payload?.method !== "NotifyStatus" && payload?.method !== "NotifyFullStatus") return;
     const params = payload.params;
@@ -737,7 +682,7 @@ export class ShellyDeviceSource implements DeviceSource {
     }
   }
 
-  /** The `online` (LWT) payload marks every channel entry reachable or not. */
+  /** Mark non-retained entries of a base reachable from a boolean `online` (LWT) payload. */
   private handleOnline(baseName: string, payload: unknown): void {
     if (typeof payload !== "boolean") {
       this.logger.warn(
@@ -753,19 +698,10 @@ export class ShellyDeviceSource implements DeviceSource {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Status seeding at subscription
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Request and apply the current status for every MQTT-transport entry of a
-   * device, so a push-backed descriptor carries its properties from first
-   * enumeration. A failed seed is logged and non-fatal.
-   */
+  /** Request and apply current status for MQTT entries so first enumeration is complete. */
   private async seedMqttEntries(baseName: string, generation: number): Promise<void> {
     const shelly = this.shelly;
     if (!shelly) return;
-    // Only an MQTT device with a topic prefix has a channel to query.
     const registration = this.registrations.get(baseName);
     if (registration?.transport !== "mqtt" || !registration.topicPrefix) return;
 
@@ -788,20 +724,17 @@ export class ShellyDeviceSource implements DeviceSource {
           this.logger.error({ err, device: entry.id }, "Shelly status seed failed — continuing");
         }
 
-        // Never resume a lifecycle that ended while the request was in flight,
-        // and never apply a seed that failed.
+        // Never resume an ended lifecycle during the await, and never apply a failed seed.
         if (!patch || generation !== this.generation) return;
 
-        // Re-resolve the entry by its logical key after the await, since discovery
-        // may have re-resolved its id or retained the channel.
+        // Re-resolve by logical key after the await; the id may have changed or become retained.
         const key = this.entryKey(entry.baseName, entry.kind, entry.channel);
         const currentId = this.entryKeys.get(key);
         if (!currentId) return;
         const current = this.entries.get(currentId);
         if (!current || current.retained) return;
 
-        // A push applied after this seed's request was issued is newer; drop the
-        // stale seed rather than overwrite the pushed value.
+        // A push applied after this seed's request is newer; drop the stale seed.
         const lastPushAt = this.lastPushAt.get(key);
         if (lastPushAt !== undefined && lastPushAt > requestedAt) return;
 
@@ -810,21 +743,13 @@ export class ShellyDeviceSource implements DeviceSource {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // HTTP polling
-  // ---------------------------------------------------------------------------
-
-  /**
-   * One poll tick: refresh each HTTP-transport device's channels independently.
-   * A per-channel error is caught, logged, and marked unreachable.
-   */
+  /** Poll each HTTP-transport device's channels independently; per-channel errors mark unreachable. */
   private async poll(): Promise<void> {
     if (!this.shelly) return;
     for (const base of this.registrations.values()) {
       if (base.transport !== "http") continue;
 
-      // Snapshot the entries so a re-registration during the awaited status
-      // request — which rebuilds the entry map — cannot mutate the iteration.
+      // Snapshot entries before the await so a re-registration cannot mutate the iteration.
       for (const entry of Array.from(this.entries.values())) {
         if (entry.baseName !== base.name) continue;
         // A retained channel is absent from the inventory; polling it would resurrect it.
@@ -851,8 +776,7 @@ export class ShellyDeviceSource implements DeviceSource {
           patch = { reachable: false };
         }
 
-        // Re-resolve the entry after the await: a re-registration may have
-        // retained this channel or reused its id. Never write onto an unrelated entry.
+        // Re-resolve after the await and verify identity so an unrelated entry is never written.
         const current = this.entries.get(entry.id);
         if (
           !current ||
@@ -881,8 +805,7 @@ export class ShellyDeviceSource implements DeviceSource {
       voltage: sw.voltage,
       current: sw.current,
     };
-    // Cumulative active energy (Wh) from `aenergy.total`; only a finite reading
-    // is surfaced, so the property's presence marks a metering device.
+    // Cumulative active energy (Wh) from only a finite `aenergy.total` marks metering.
     const total = sw.aenergy?.total;
     if (typeof total === "number" && Number.isFinite(total)) {
       state.energy = total;
@@ -896,16 +819,14 @@ export class ShellyDeviceSource implements DeviceSource {
 
     const existing = this.trackedFor(entry);
     const updated: TrackedShellyState = {
-      // Merge the patch's defined keys onto the last-known state so a partial
-      // `NotifyStatus` preserves attributes it does not carry.
+      // Merge defined patch keys onto last-known state so partial frames never overwrite.
       state: patch.state ? { ...existing.state, ...definedState(patch.state) } : existing.state,
       reachable: patch.reachable ?? existing.reachable,
       metered: patch.metered ?? existing.metered,
       observation: patch.observation ?? existing.observation,
     };
     this.tracked.set(id, updated);
-    // Record the observation where it is delivered, never on a read; a
-    // reachability-only patch carries no observation and records nothing.
+    // Record on delivery, never on read; a reachability-only patch records nothing.
     if (patch.observation) {
       this.deviceStateStore?.record(
         qualifyDeviceId(this.id, id),
@@ -916,10 +837,7 @@ export class ShellyDeviceSource implements DeviceSource {
     this.notify(entry);
   }
 
-  /**
-   * The tracked state for an entry, falling back to the durable store's
-   * last-known record (used verbatim) when there is no in-memory observation.
-   */
+  /** Tracked state for an entry, falling back to the durable store's last-known record. */
   private trackedFor(entry: ShellyLogicalEntry): TrackedShellyState {
     const tracked = this.tracked.get(entry.id);
     if (tracked) return tracked;
@@ -946,8 +864,7 @@ export class ShellyDeviceSource implements DeviceSource {
 
   private toDescriptor(entry: ShellyLogicalEntry): DeviceDescriptor {
     const tracked = this.trackedFor(entry);
-    // Shelly has no metering flag, so a channel is "metered" once discovery
-    // reports it or it has reported a cumulative reading; energy is omitted until then.
+    // Shelly has no metering flag: metered once discovery reports it or energy is finite.
     const metered =
       tracked.metered ||
       (typeof tracked.state.energy === "number" && Number.isFinite(tracked.state.energy));
