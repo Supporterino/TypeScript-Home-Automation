@@ -2,20 +2,15 @@ import type { NotificationOptions, NotificationService } from "@ts-ha/shared/typ
 import type { Logger } from "pino";
 import type { HttpClient } from "../http/http-client.js";
 
-/**
- * Configuration for the ntfy.sh notification service.
- */
+/** Configuration for the ntfy.sh notification service. */
 export interface NtfyConfig {
   /** ntfy.sh server URL (default: "https://ntfy.sh"). */
   url?: string;
   /** Default topic to publish notifications to when no channel is specified. */
   topic: string;
-  /**
-   * Named channel map — logical channel name → ntfy topic string, so an automation can
-   * route a notification by channel without hard-coding the topic.
-   */
+  /** Named channel map — logical channel name → ntfy topic string. */
   channels?: Record<string, string>;
-  /** Optional: bearer token for access-controlled topics. */
+  /** Optional bearer token; sent only as an Authorization header and never logged. */
   token?: string;
   /** HTTP client instance (injected by the engine). */
   http: HttpClient;
@@ -24,34 +19,7 @@ export interface NtfyConfig {
 }
 
 /**
- * Notification service implementation using ntfy.sh.
- *
- * Sends push notifications via HTTP POST to a ntfy.sh server (public or
- * self-hosted). Messages are sent as plain text with headers for title,
- * priority, and tags.
- *
- * @example
- * ```ts
- * import { createEngine, NtfyNotificationService } from "@ts-ha/core";
- *
- * // The engine provides http and logger automatically:
- * const engine = createEngine({
- *   automationsDir: "...",
- *   services: {
- *     notifications: (http, logger) =>
- *       new NtfyNotificationService({
- *         topic: "my-home-alerts",
- *         channels: {
- *           alerts: "my-home-urgent",
- *           debug:  "my-home-debug",
- *         },
- *         http,
- *         logger,
- *       }),
- *   },
- * });
- * ```
- *
+ * Notification service using ntfy.sh over HTTP POST with title, priority, and tag headers.
  * @see https://docs.ntfy.sh/publish/
  */
 export class NtfyNotificationService implements NotificationService {

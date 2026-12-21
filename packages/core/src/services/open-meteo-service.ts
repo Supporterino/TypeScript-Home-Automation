@@ -9,19 +9,13 @@ import type { Logger } from "pino";
 import { CachedJsonClient } from "../http/cached-json-client.js";
 import type { HttpClient } from "../http/http-client.js";
 
-/**
- * Configuration for the Open-Meteo service.
- */
+/** Configuration for the Open-Meteo service. */
 export interface OpenMeteoConfig {
   /** Location for weather queries. */
   location: WeatherLocation;
   /** API base URL (default: https://api.open-meteo.com). */
   baseUrl?: string;
 }
-
-// ---------------------------------------------------------------------------
-// Open-Meteo API response types
-// ---------------------------------------------------------------------------
 
 interface OMCurrentResponse {
   current: {
@@ -52,9 +46,7 @@ interface OMCurrentResponse {
   };
 }
 
-/**
- * Weather service implementation using the free, keyless Open-Meteo forecast API.
- */
+/** Weather service using the free, keyless Open-Meteo forecast API. */
 export class OpenMeteoService implements WeatherService {
   private readonly baseUrl: string;
   private readonly client: CachedJsonClient;
@@ -152,11 +144,7 @@ export class OpenMeteoService implements WeatherService {
   }
 }
 
-// ---------------------------------------------------------------------------
-// WMO Weather Code mapping
-// https://www.nodc.noaa.gov/archive/arc0021/0002199/1.1/data/0-data/HTML/WMO-CODE/WMO4677.HTM
-// ---------------------------------------------------------------------------
-
+// WMO weather code reference: https://www.nodc.noaa.gov/archive/arc0021/0002199/1.1/data/0-data/HTML/WMO-CODE/WMO4677.HTM
 function mapWMOCode(code: number): WeatherCondition {
   if (code === 0 || code === 1) return "clear";
   if (code === 2 || code === 3) return "clouds";

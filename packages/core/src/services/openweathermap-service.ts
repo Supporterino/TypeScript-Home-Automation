@@ -9,21 +9,15 @@ import type { Logger } from "pino";
 import { CachedJsonClient } from "../http/cached-json-client.js";
 import type { HttpClient } from "../http/http-client.js";
 
-/**
- * Configuration for the OpenWeatherMap service.
- */
+/** Configuration for the OpenWeatherMap service. */
 export interface OpenWeatherMapConfig {
-  /** API key from openweathermap.org. */
+  /** API key from openweathermap.org; sent in the request URL (`appid`) and must never be logged. */
   apiKey: string;
   /** Location for weather queries. */
   location: WeatherLocation;
   /** API base URL (default: https://api.openweathermap.org). */
   baseUrl?: string;
 }
-
-// ---------------------------------------------------------------------------
-// OpenWeatherMap API response types
-// ---------------------------------------------------------------------------
 
 interface OWMForecastDay {
   dt: number;
@@ -59,26 +53,7 @@ interface OWMOneCallResponse {
   daily: OWMForecastDay[];
 }
 
-/**
- * Weather service implementation using OpenWeatherMap.
- *
- * Uses the One Call API 3.0 for both current conditions and forecast.
- * Requires an API key from https://openweathermap.org/api.
- *
- * @example
- * ```ts
- * import { createEngine, OpenWeatherMapService } from "@ts-ha/core";
- *
- * const engine = createEngine({
- *   automationsDir: "...",
- *   weather: (http, logger) =>
- *     new OpenWeatherMapService({
- *       apiKey: process.env.OWM_API_KEY!,
- *       location: { latitude: 49.4, longitude: 8.7 },
- *     }, http, logger),
- * });
- * ```
- */
+/** Weather service using the OpenWeatherMap One Call API 3.0; the API key in `appid` must never be logged. */
 export class OpenWeatherMapService implements WeatherService {
   private readonly baseUrl: string;
   private readonly client: CachedJsonClient;
@@ -164,9 +139,7 @@ export class OpenWeatherMapService implements WeatherService {
   }
 }
 
-/**
- * Map OpenWeatherMap condition string to generic WeatherCondition.
- */
+/** Map an OpenWeatherMap condition string to a generic {@link WeatherCondition}. */
 function mapOWMCondition(main: string): WeatherCondition {
   switch (main.toLowerCase()) {
     case "clear":

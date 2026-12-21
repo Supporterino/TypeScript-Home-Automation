@@ -24,43 +24,22 @@ const DEFAULT_MQTT_RPC_SRC = "ts-home-automation";
 /** Fixed timeout for a single Shelly MQTT RPC request, in milliseconds. */
 const MQTT_RPC_TIMEOUT_MS = 5000;
 
-/**
- * Timeout for one HTTP `Shelly.GetComponents` page, in milliseconds. Discovery
- * happens at startup and is awaited, so a single unreachable device must not
- * stall engine startup on the general-purpose 30s HTTP default.
- */
+/** Timeout for one HTTP `Shelly.GetComponents` page; prevents an unreachable device stalling startup. */
 const COMPONENT_DISCOVERY_TIMEOUT_MS = 5000;
 
-/**
- * A registered Shelly device's transport, HTTP identity, or MQTT identity, and
- * HomeKit type.
- */
+/** A registered Shelly device's transport identity and HomeKit device type. */
 export interface ShellyDevice {
   /** Friendly name for logging and lookup (e.g. "living_room_plug"). */
   name: string;
-  /** IP address or hostname of the Shelly device. Present when `transport === "http"`. */
+  /** IP address or hostname; present when `transport === "http"`. */
   host?: string;
-  /**
-   * The HomeKit-facing device type, used by the HomeKit bridge to decide which
-   * HAP service to expose. Defaults to `"switch"` when not specified at
-   * registration.
-   */
+  /** HomeKit-facing device type; defaults to `"switch"` at registration. */
   type: ShellyDeviceType;
-  /**
-   * The transport used to communicate with this device, fixed at registration
-   * time. There is no automatic fallback between transports.
-   */
+  /** Transport fixed at registration time; there is no automatic fallback between transports. */
   transport: "http" | "mqtt";
-  /**
-   * The device's Shelly Gen2 MQTT topic prefix (e.g.
-   * "shellyplus1-a8032abe54dc"). Present when `transport === "mqtt"`.
-   */
+  /** Shelly Gen2 MQTT topic prefix; present when `transport === "mqtt"`. */
   topicPrefix?: string;
-  /**
-   * The component channel this record addresses. Present on channel-scoped
-   * records materialized by the device source; absent on — and therefore `0`
-   * for — a plain registration, preserving single-component behavior.
-   */
+  /** Component channel addressed by this record; absent on plain registrations (treated as `0`). */
   channel?: number;
 }
 
@@ -74,20 +53,14 @@ export interface ShellyMqttRegisterOptions {
 /** Callback fired when a Shelly device is registered. */
 export type ShellyDeviceRegisteredHandler = (device: ShellyDevice) => void;
 
-/**
- * Dependency context passed to a `ShellyServiceFactory`: the shared `HttpClient` and
- * `MqttService` plus a scoped `Logger`.
- */
+/** Dependency context passed to a `ShellyServiceFactory`. */
 export interface ShellyServiceContext {
   http: HttpClient;
   mqtt: MqttService;
   logger: Logger;
 }
 
-/**
- * Factory function type specifically for `ShellyService`: receives a single
- * {@link ShellyServiceContext} object rather than positional arguments.
- */
+/** Factory type for `ShellyService`; receives a single {@link ShellyServiceContext}. */
 export type ShellyServiceFactory = (ctx: ShellyServiceContext) => ShellyService;
 
 /** A pending MQTT RPC request awaiting a correlated response. */
@@ -100,10 +73,7 @@ interface PendingMqttRpc {
   method: string;
 }
 
-/**
- * Parse one raw `Shelly.GetComponents` entry into a typed component status, or `null` for
- * an unrecognized kind or malformed entry.
- */
+/** Parse one raw `Shelly.GetComponents` entry into a typed component status, or `null` if invalid. */
 function parseShellyComponent(raw: unknown): ShellyComponentStatus | null {
   if (raw === null || typeof raw !== "object") return null;
 
@@ -128,10 +98,7 @@ function parseShellyComponent(raw: unknown): ShellyComponentStatus | null {
   return status ? { key, kind, channel, name, status } : { key, kind, channel, name };
 }
 
-/**
- * Parse a raw `Shelly.GetComponents` response into the shared {@link ShellyComponentsStatus}
- * shape, or `null` when unsupported.
- */
+/** Parse a raw `Shelly.GetComponents` page into {@link ShellyComponentsStatus}, or `null` when unsupported. */
 function parseGetComponentsPage(response: unknown, offset: number): ShellyComponentsStatus | null {
   if (response === null || typeof response !== "object") return null;
   const rawComponents = (response as { components?: unknown }).components;
@@ -157,27 +124,17 @@ function componentIsMetered(status: Record<string, unknown> | undefined): boolea
   return typeof total === "number" && Number.isFinite(total);
 }
 
-/**
- * Service for interacting with Shelly Gen 2 devices over their HTTP RPC API or their
- * native RPC-over-MQTT channel; devices are registered by name with a fixed transport and
- * controlled via convenience methods that route to the correct transport.
- */
+/** Service for Shelly Gen 2 devices over HTTP RPC or native RPC-over-MQTT, with a fixed transport per device. */
 export class ShellyService {
   private readonly devices: Map<string, ShellyDevice> = new Map();
 
-  /**
-   * Channel-scoped records materialized by the device source after component
-   * discovery, kept separate from `devices` so `getDevices()` stays registration-only.
-   */
+  /** Channel-scoped records kept separate from `devices` so `getDevices()` stays registration-only. */
   private readonly channelDevices: Map<string, ShellyDevice> = new Map();
 
-  /** Reverse index from a channel record's logical name to the registration it was materialized from. */
+  /** Reverse index from a channel record's logical name to its base registration name. */
   private readonly channelBaseNames: Map<string, string> = new Map();
 
-  /**
-   * Handlers fired when a device is registered. Uses a plain `Set` (mirroring
-   * `DeviceRegistry`) rather than Node's `EventEmitter`.
-   */
+  /** Handlers fired on device registration (a plain `Set`, mirroring `DeviceRegistry`). */
   private readonly deviceRegisteredHandlers: Set<ShellyDeviceRegisteredHandler> = new Set();
 
   /** Monotonically increasing MQTT RPC request id, scoped to this instance. */
@@ -196,16 +153,10 @@ export class ShellyService {
     private readonly mqttRpcSrc: string = DEFAULT_MQTT_RPC_SRC,
   ) {}
 
-  /**
-   * Register an HTTP-transport Shelly device by name; the host may be an IP, hostname, or
-   * URL (scheme stripped), and `type` defaults to `"switch"`.
-   */
+  /** Register an HTTP-transport device by name; host may be an IP, hostname, or URL, and `type` defaults to `"switch"`. */
   register(name: string, host: string): void;
   register(name: string, host: string, type: ShellyDeviceType): void;
-  /**
-   * Register an MQTT-transport Shelly device by name; the device's `MQTT.SetConfig` must
-   * be set on-device out-of-band.
-   */
+  /** Register an MQTT-transport device by name; the device's `MQTT.SetConfig` must be set out-of-band. */
   register(name: string, options: ShellyMqttRegisterOptions): void;
   register(
     name: string,
@@ -247,10 +198,7 @@ export class ShellyService {
     }
   }
 
-  /**
-   * Register multiple Shelly devices at once, as an array of HTTP/MQTT entries or a
-   * `Record<name, host>` shorthand.
-   */
+  /** Register multiple devices at once from an array or a `Record<name, host>` map. */
   registerMany(
     devices:
       | Array<
@@ -280,9 +228,7 @@ export class ShellyService {
 
   /**
    * @internal
-   *
-   * Materialize a channel-scoped record for a component discovered on an already-registered
-   * device, without firing `onDeviceRegistered` listeners.
+   * Materialize a channel-scoped record for a discovered component without firing listeners.
    */
   registerChannel(
     baseName: string,
@@ -312,9 +258,7 @@ export class ShellyService {
 
   /**
    * @internal
-   *
-   * Remove channel records for `baseName` whose logical name is not in `keepNames`, so a
-   * component rename does not leave the old id commandable.
+   * Remove channel records for `baseName` not in `keepNames` so stale ids cannot be commanded.
    */
   pruneChannels(baseName: string, keepNames: ReadonlySet<string>): void {
     for (const [name, recordBase] of this.channelBaseNames) {
@@ -328,9 +272,7 @@ export class ShellyService {
 
   /**
    * @internal
-   *
-   * Drop every channel record materialized by the device source, so a stop/start cannot
-   * resolve a command through a stale record.
+   * Drop every channel record so a stop/start cannot resolve a command through a stale record.
    */
   clearChannelRecords(): void {
     this.channelDevices.clear();
@@ -351,10 +293,6 @@ export class ShellyService {
   offDeviceRegistered(cb: ShellyDeviceRegisteredHandler): void {
     this.deviceRegisteredHandlers.delete(cb);
   }
-
-  // -------------------------------------------------------------------------
-  // Switch control
-  // -------------------------------------------------------------------------
 
   /** Turn a Shelly switch on, optionally toggling back after `toggleAfter` seconds. */
   async turnOn(name: string, toggleAfter?: number): Promise<ShellySwitchSetResult> {
@@ -381,10 +319,6 @@ export class ShellyService {
     this.logger.info({ device: name }, "Toggling Shelly switch");
     return this.rpc<ShellySwitchSetResult>(name, "Switch.Toggle", { id: this.channelOf(name) });
   }
-
-  // -------------------------------------------------------------------------
-  // Cover/shutter control (Shelly Plus 2PM in roller mode)
-  // -------------------------------------------------------------------------
 
   /** Open a Shelly cover, optionally stopping after `duration` seconds. */
   async coverOpen(name: string, duration?: number): Promise<void> {
@@ -466,10 +400,6 @@ export class ShellyService {
     return status.state;
   }
 
-  // -------------------------------------------------------------------------
-  // Status and info (shared across Switch and Cover devices)
-  // -------------------------------------------------------------------------
-
   /** Get the current status of a Shelly switch, including power metering. */
   async getStatus(name: string): Promise<ShellySwitchStatus> {
     return this.rpc<ShellySwitchStatus>(name, "Switch.GetStatus", { id: this.channelOf(name) });
@@ -509,15 +439,7 @@ export class ShellyService {
     await this.rpc(name, "Shelly.Reboot", params);
   }
 
-  // -------------------------------------------------------------------------
-  // Component discovery
-  // -------------------------------------------------------------------------
-
-  /**
-   * Enumerate the `switch:N`/`cover:N` components a device exposes via
-   * `Shelly.GetComponents`, paging the whole inventory. A page that fails or is
-   * unsupported discards the entire result, returning `[]`.
-   */
+  /** Enumerate `switch:N`/`cover:N` components via `Shelly.GetComponents`; a failed or unsupported page discards the whole result. */
   async discoverComponents(name: string): Promise<ShellyDiscoveredComponent[]> {
     const discovered: ShellyDiscoveredComponent[] = [];
     const seen = new Set<string>();
@@ -564,11 +486,9 @@ export class ShellyService {
         });
       }
 
-      // Page on the raw component count: a page can carry unsupported kinds that sort
-      // ahead of switch/cover, so advancing by the recognized count would skip inventory.
+      // Page on raw count: unsupported kinds can sort ahead of switch/cover and would skip inventory.
       const returned = page.returned ?? page.components.length;
-      // Stop on the last page or an empty page (which would otherwise let
-      // `offset` stall and loop forever).
+      // Stop on an empty page; it would otherwise let `offset` stall and loop forever.
       if (returned === 0) break;
       if (offset + returned >= page.total) break;
       offset += returned;
@@ -577,26 +497,15 @@ export class ShellyService {
     return discovered;
   }
 
-  // -------------------------------------------------------------------------
-  // Internal helpers
-  // -------------------------------------------------------------------------
-
-  /**
-   * Normalize a host string by stripping scheme and trailing slashes.
-   */
+  /** Normalize a host string by stripping scheme and trailing slashes. */
   private normalizeHost(host: string): string {
     let normalized = host.trim();
-    // Strip scheme (http:// or https://)
     normalized = normalized.replace(/^https?:\/\//, "");
-    // Strip trailing slashes
     normalized = normalized.replace(/\/+$/, "");
     return normalized;
   }
 
-  /**
-   * Look up a device by name across public registrations and the internal channel map,
-   * with channel records taking precedence; throws if unknown.
-   */
+  /** Look up a device by name across channel and public records, with channel records taking precedence. */
   private getDevice(name: string): ShellyDevice {
     const device = this.channelDevices.get(name) ?? this.devices.get(name);
     if (!device) {
@@ -607,18 +516,12 @@ export class ShellyService {
     return device;
   }
 
-  /**
-   * The component channel a device's commands target. A plain registration
-   * carries no channel and defaults to `0`.
-   */
+  /** The component channel a device's commands target; plain registrations default to `0`. */
   private channelOf(name: string): number {
     return this.getDevice(name).channel ?? 0;
   }
 
-  /**
-   * Dispatch an RPC call to a Shelly device, routing to HTTP or MQTT by its transport,
-   * with no automatic fallback.
-   */
+  /** Dispatch an RPC call to HTTP or MQTT by transport, with no automatic fallback. */
   private async rpc<T>(
     name: string,
     method: string,
@@ -631,9 +534,7 @@ export class ShellyService {
       : this.httpRpc<T>(device, method, params, timeoutMs);
   }
 
-  /**
-   * Execute an RPC call to a Shelly device via HTTP GET.
-   */
+  /** Execute an RPC call to a Shelly device via HTTP GET. */
   private async httpRpc<T>(
     device: ShellyDevice,
     method: string,
@@ -666,9 +567,7 @@ export class ShellyService {
       throw new Error(errMsg);
     }
 
-    // Validate the parsed body before returning it to callers. A Shelly device
-    // can return an RPC error object (e.g. `{ error: ... }`) with HTTP 200;
-    // casting that blindly to the typed shape would yield `undefined`/`NaN`.
+    // A Shelly device can return an RPC error object with HTTP 200; casting it blindly would yield `undefined`/`NaN`.
     const data = response.data as unknown;
     if (data === null || typeof data !== "object") {
       const errMsg = `Shelly RPC ${method} for "${name}" (${device.host}) returned an unexpected response body`;
@@ -687,10 +586,7 @@ export class ShellyService {
     return response.data;
   }
 
-  /**
-   * Execute an RPC call over the MQTT RPC channel, correlating the response by request
-   * `id` with a fixed 5s timeout.
-   */
+  /** Execute an RPC call over MQTT, correlating the response by request `id` with a fixed timeout. */
   private async mqttRpc<T>(
     device: ShellyDevice,
     method: string,
@@ -730,10 +626,7 @@ export class ShellyService {
     });
   }
 
-  /**
-   * Lazily subscribe once to the shared `<src>/rpc` response topic, on first
-   * MQTT RPC call. Incoming frames are correlated to pending requests by `id`.
-   */
+  /** Lazily subscribe once to the shared `<src>/rpc` response topic and correlate frames by `id`. */
   private ensureMqttRpcSubscribed(): void {
     if (this.mqttRpcSubscribed) return;
     this.mqttRpcSubscribed = true;

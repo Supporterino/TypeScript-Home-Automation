@@ -7,30 +7,23 @@ import type {
 import type { Logger } from "pino";
 import type { HttpClient } from "../http/http-client.js";
 
-/**
- * Configuration for registering a Nanoleaf device.
- */
+/** Configuration for registering a Nanoleaf device. */
 export interface NanoleafDeviceConfig {
   /** IP address, hostname, or URL of the Nanoleaf device. */
   host: string;
-  /** Auth token generated via pairing (POST /api/v1/new). */
+  /** Auth token generated via pairing (`POST /api/v1/new`); never exposed or logged. */
   token: string;
   /** Port override (default: 16021). */
   port?: number;
 }
 
-/**
- * A registered Nanoleaf device with its resolved base URL.
- */
+/** A registered Nanoleaf device with its resolved base URL. */
 interface NanoleafDevice {
   name: string;
   baseUrl: string;
 }
 
-/**
- * Service for interacting with Nanoleaf devices over their local HTTP API; devices are
- * registered by name with a host and auth token, then controlled via convenience methods.
- */
+/** Service for Nanoleaf devices over their local HTTP API; request URLs embed the auth token and must never be logged. */
 export class NanoleafService {
   private readonly devices: Map<string, NanoleafDevice> = new Map();
 
@@ -39,10 +32,7 @@ export class NanoleafService {
     private readonly logger: Logger,
   ) {}
 
-  /**
-   * Register a Nanoleaf device by name; the host may be an IP, hostname, mDNS name, or
-   * full URL (scheme and trailing slashes are stripped).
-   */
+  /** Register a Nanoleaf device by name; the host may be an IP, hostname, mDNS name, or URL. */
   register(name: string, config: NanoleafDeviceConfig): void {
     const host = this.normalizeHost(config.host);
     const port = config.port ?? 16021;
@@ -51,26 +41,19 @@ export class NanoleafService {
     this.logger.info({ name, host, port }, "Nanoleaf device registered");
   }
 
-  /**
-   * Register multiple Nanoleaf devices at once.
-   */
+  /** Register multiple Nanoleaf devices at once. */
   registerMany(devices: Record<string, NanoleafDeviceConfig>): void {
     for (const [name, config] of Object.entries(devices)) {
       this.register(name, config);
     }
   }
 
-  /**
-   * Return the friendly names of every registered device; the auth token is never exposed.
-   */
+  /** Return registered device names only; the auth token is never exposed or logged. */
   getDevices(): string[] {
     return Array.from(this.devices.keys());
   }
 
-  /**
-   * Check whether a registered device responds, without throwing; any failure is treated
-   * as unreachable.
-   */
+  /** Check whether a registered device responds, treating any failure as unreachable. */
   async isReachable(name: string): Promise<boolean> {
     try {
       await this.getDeviceInfo(name);
@@ -79,10 +62,6 @@ export class NanoleafService {
       return false;
     }
   }
-
-  // -------------------------------------------------------------------------
-  // Power control
-  // -------------------------------------------------------------------------
 
   /** Turn the device on. */
   async turnOn(name: string): Promise<void> {
@@ -96,7 +75,7 @@ export class NanoleafService {
     await this.setState(name, { on: { value: false } });
   }
 
-  /** Toggle power. Reads current state and inverts it. */
+  /** Toggle power; rejects state without a boolean `on.value`. */
   async toggle(name: string): Promise<void> {
     const state = await this.getState(name);
     if (state.on === null || typeof state.on !== "object" || typeof state.on.value !== "boolean") {
@@ -109,11 +88,7 @@ export class NanoleafService {
     await this.setState(name, { on: { value: newValue } });
   }
 
-  // -------------------------------------------------------------------------
-  // Brightness
-  // -------------------------------------------------------------------------
-
-  /** Set brightness 0-100, with an optional transition time in seconds. */
+  /** Set brightness 0-100 (clamped), with an optional transition time in seconds. */
   async setBrightness(name: string, value: number, duration?: number): Promise<void> {
     const clamped = Math.max(0, Math.min(100, Math.round(value)));
     if (clamped !== value) {
@@ -131,11 +106,7 @@ export class NanoleafService {
     });
   }
 
-  // -------------------------------------------------------------------------
-  // Color
-  // -------------------------------------------------------------------------
-
-  /** Set color by hue (0-360) and saturation (0-100). */
+  /** Set color by hue (0-360) and saturation (0-100), clamped. */
   async setColor(name: string, hue: number, saturation: number): Promise<void> {
     const clampedHue = Math.max(0, Math.min(360, Math.round(hue)));
     const clampedSat = Math.max(0, Math.min(100, Math.round(saturation)));
@@ -149,7 +120,7 @@ export class NanoleafService {
     });
   }
 
-  /** Set color temperature in Kelvin (1200-6500). */
+  /** Set color temperature in Kelvin (1200-6500), clamped. */
   async setColorTemp(name: string, value: number): Promise<void> {
     const clamped = Math.max(1200, Math.min(6500, Math.round(value)));
     if (clamped !== value) {
@@ -162,20 +133,12 @@ export class NanoleafService {
     await this.setState(name, { ct: { value: clamped } });
   }
 
-  // -------------------------------------------------------------------------
-  // State (combined set/get)
-  // -------------------------------------------------------------------------
-
   /** Set multiple state properties at once. */
   async setState(name: string, state: NanoleafStateSet): Promise<void> {
     await this.put(name, "/state", state);
   }
 
-  /**
-   * Get the full device state.
-   *
-   * @param name Device friendly name
-   */
+  /** Get the full device state. */
   async getState(name: string): Promise<NanoleafState> {
     const info = await this.get<NanoleafDeviceInfo>(name, "");
     if (
@@ -191,24 +154,12 @@ export class NanoleafService {
     return info.state;
   }
 
-  // -------------------------------------------------------------------------
-  // Effects
-  // -------------------------------------------------------------------------
-
-  /**
-   * List available effect names.
-   *
-   * @param name Device friendly name
-   */
+  /** List available effect names. */
   async getEffects(name: string): Promise<string[]> {
     return this.get<string[]>(name, "/effects/effectsList");
   }
 
-  /**
-   * Get the currently active effect name.
-   *
-   * @param name Device friendly name
-   */
+  /** Get the currently active effect name. */
   async getCurrentEffect(name: string): Promise<string> {
     return this.get<string>(name, "/effects/select");
   }
@@ -219,57 +170,33 @@ export class NanoleafService {
     await this.put(name, "/effects", { select: effectName });
   }
 
-  // -------------------------------------------------------------------------
-  // Device info & identification
-  // -------------------------------------------------------------------------
-
-  /**
-   * Get full device information (name, serial, firmware, model, etc.).
-   *
-   * @param name Device friendly name
-   */
+  /** Get full device information (name, serial, firmware, model, etc.). */
   async getDeviceInfo(name: string): Promise<NanoleafDeviceInfo> {
     return this.get<NanoleafDeviceInfo>(name, "");
   }
 
-  /**
-   * Get the panel layout (positions and IDs of all panels).
-   *
-   * @param name Device friendly name
-   */
+  /** Get the panel layout (positions and IDs of all panels). */
   async getPanelLayout(name: string): Promise<NanoleafPanelLayout> {
     return this.get<NanoleafPanelLayout>(name, "/panelLayout/layout");
   }
 
-  /**
-   * Flash the panels for identification.
-   *
-   * @param name Device friendly name
-   */
+  /** Flash the panels for identification. */
   async identify(name: string): Promise<void> {
     this.logger.info({ device: name }, "Identifying Nanoleaf device");
     await this.put(name, "/identify", {});
   }
 
-  // -------------------------------------------------------------------------
-  // Internal
-  // -------------------------------------------------------------------------
-
-  /**
-   * Normalize a host string by stripping scheme and trailing slashes.
-   */
+  /** Normalize a host string by stripping scheme, trailing slashes, and a default `:16021` port. */
   private normalizeHost(host: string): string {
     let normalized = host.trim();
     normalized = normalized.replace(/^https?:\/\//, "");
     normalized = normalized.replace(/\/+$/, "");
-    // Strip port if included (we add it ourselves)
+    // Strip a default port (we add it ourselves)
     normalized = normalized.replace(/:16021$/, "");
     return normalized;
   }
 
-  /**
-   * Look up a registered device by name.
-   */
+  /** Look up a registered device by name. */
   private getDevice(name: string): NanoleafDevice {
     const device = this.devices.get(name);
     if (!device) {
@@ -280,9 +207,7 @@ export class NanoleafService {
     return device;
   }
 
-  /**
-   * GET request to a Nanoleaf device.
-   */
+  /** GET request to a Nanoleaf device. */
   private async get<T>(name: string, path: string): Promise<T> {
     const device = this.getDevice(name);
     const url = `${device.baseUrl}${path}`;
@@ -297,9 +222,7 @@ export class NanoleafService {
     return response.data;
   }
 
-  /**
-   * PUT request to a Nanoleaf device.
-   */
+  /** PUT request to a Nanoleaf device. */
   private async put(name: string, path: string, body: unknown): Promise<void> {
     const device = this.getDevice(name);
     const url = `${device.baseUrl}${path}`;
