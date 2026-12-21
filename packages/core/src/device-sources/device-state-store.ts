@@ -2,46 +2,25 @@ import type { DeviceObservation } from "@ts-ha/shared";
 import type { Logger } from "pino";
 import { type JsonFileSnapshot, JsonFileStore } from "../state/json-persistence.js";
 
-/**
- * A device's last-known state together with the observation that produced it, so a
- * restored value reads as last-known. Reachability is deliberately not persisted.
- */
+/** A device's last-known state with the observation that produced it; reachability is deliberately not persisted. */
 export interface DeviceStateRecord {
   state: Record<string, unknown>;
   observation: DeviceObservation;
 }
 
-/**
- * Options for the DeviceStateStore. Mirrors {@link StateManagerOptions}.
- */
+/** Options for the DeviceStateStore; mirrors {@link StateManagerOptions}. */
 export interface DeviceStateStoreOptions {
-  /**
-   * Whether to persist device state to a JSON file and restore it on startup.
-   *
-   * @default true
-   */
+  /** Persist device state to a JSON file and restore on startup. @default true */
   persist?: boolean;
 
-  /**
-   * Path to the JSON file for device state persistence; used when `persist` is true.
-   *
-   * @default "./device-state.json"
-   */
+  /** JSON file path used when `persist` is true. @default "./device-state.json" */
   filePath?: string;
 
-  /**
-   * Milliseconds to wait after a mutation before flushing a coalesced save; `0` saves on
-   * every mutation.
-   *
-   * @default 1000
-   */
+  /** Debounce before flushing a coalesced save; `0` saves every mutation. @default 1000 */
   flushIntervalMs?: number;
 }
 
-/**
- * Durable, unified store of the last-known state and observation for every device,
- * keyed by qualified id. The store is a seed, never an authority.
- */
+/** Durable unified store of last-known state and observation per device, keyed by qualified id; a seed, never an authority. */
 export class DeviceStateStore {
   private readonly records: Map<string, DeviceStateRecord> = new Map();
   private readonly filePath: string;
@@ -75,33 +54,22 @@ export class DeviceStateStore {
     return this.records.size;
   }
 
-  /**
-   * Look up the last-known state and observation for a device. The returned record is the
-   * store's own — treat it as read-only; only {@link record} should modify one.
-   */
+  /** Look up a record; the returned record is the store's own — treat it as read-only; only {@link record} should modify one. */
   get(qualifiedId: string): DeviceStateRecord | undefined {
     return this.records.get(qualifiedId);
   }
 
-  /**
-   * Record a device's state and the observation that produced it, overwriting any previous
-   * record and scheduling a coalesced save.
-   */
+  /** Record state and observation (overwriting prior), shallow-copying caller state so later in-place mutation cannot alter the persisted value; schedules a coalesced save. */
   record(
     qualifiedId: string,
     state: Record<string, unknown>,
     observation: DeviceObservation,
   ): void {
-    // Shallow-copy the caller's state so a later in-place mutation of the
-    // descriptor's state cannot silently alter the persisted value.
     this.records.set(qualifiedId, { state: { ...state }, observation });
     this.persistence.scheduleSave();
   }
 
-  /**
-   * Remove a device's stored record, so a disappeared device does not reappear after
-   * a restart; returns whether a record existed.
-   */
+  /** Remove a device's record so it cannot reappear after restart; returns whether one existed and schedules a coalesced save. */
   prune(qualifiedId: string): boolean {
     const existed = this.records.delete(qualifiedId);
     if (existed) {
@@ -110,27 +78,17 @@ export class DeviceStateStore {
     return existed;
   }
 
-  /**
-   * Every qualified id currently held, for reconciling the store against a live
-   * enumeration; returns a fresh array, so pruning while iterating is safe.
-   */
+  /** Every held qualified id as a fresh array, so pruning while iterating is safe. */
   keys(): string[] {
     return [...this.records.keys()];
   }
 
-  // -------------------------------------------------------------------------
-  // Persistence
-  // -------------------------------------------------------------------------
-
-  /**
-   * Load persisted device state from disk, called on startup before any source
-   * starts. A restored record keeps its original `observation` verbatim.
-   */
+  /** Load persisted device state before sources start; restores each observation verbatim and skips malformed records with a warning. */
   async load(): Promise<void> {
     await this.persistence.load();
   }
 
-  /** Load parsed records into the store, restoring each observation verbatim. */
+  /** Load parsed records into the store, restoring each observation verbatim and warning on malformed entries. */
   private restore(parsed: Record<string, unknown>): void {
     for (const [qualifiedId, value] of Object.entries(parsed)) {
       if (isDeviceStateRecord(value)) {
@@ -145,18 +103,13 @@ export class DeviceStateStore {
     );
   }
 
-  /**
-   * Save current device state to disk; concurrent calls are serialized by the shared
-   * persistence helper so they never open the same temp file at once.
-   */
+  /** Save state to disk; concurrent calls are serialized by the shared helper so they never open the same temp file at once. */
   async save(): Promise<void> {
     await this.persistence.save();
   }
 
-  /** Build the exact JSON contents and the count reported to the success callback. */
+  /** Build JSON contents and count; each record serializes individually so one unserializable value is skipped and logged. */
   private serialize(): JsonFileSnapshot {
-    // Serialize each record individually so one bad value cannot abort the
-    // entire save — unserializable records are skipped and logged.
     const data: Record<string, DeviceStateRecord> = {};
     for (const [qualifiedId, record] of this.records) {
       try {
@@ -170,16 +123,12 @@ export class DeviceStateStore {
       }
     }
 
-    // Every surviving record serialized individually, so this cannot throw.
+    // Every surviving record was serialized individually above, so this cannot throw.
     const contents = JSON.stringify(data, null, 2);
     return { contents, count: Object.keys(data).length };
   }
 
-  /**
-   * Cancels any pending coalesced save and performs one immediately. Called by
-   * the engine on graceful shutdown so mutations made inside the current
-   * debounce window are not lost.
-   */
+  /** Cancel any pending coalesced save and write immediately; called on graceful shutdown so mutations in the current debounce window are not lost. */
   async flush(): Promise<void> {
     await this.persistence.flush();
   }

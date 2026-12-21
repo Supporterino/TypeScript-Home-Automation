@@ -1,8 +1,4 @@
-/**
- * The source-agnostic `DeviceSource` abstraction. Every controllable thing the
- * engine knows about is exposed through one interface: enumeration, command
- * dispatch, and state subscription.
- */
+/** Source-agnostic device supplier: enumeration, command dispatch, and change subscription. */
 import type { DeviceDescriptor } from "@ts-ha/shared";
 import { formatQualifiedId } from "./qualified-id.js";
 
@@ -22,29 +18,15 @@ export type DeviceCommandOutcome =
   | { status: "unavailable" }
   | { status: "invalid"; error: string };
 
-/**
- * A source-agnostic supplier of devices from one device family: it enumerates devices,
- * accepts commands, notifies of state changes, and reports itself unavailable rather than
- * throwing when its backing service is absent.
- */
+/** Source-agnostic supplier of one device family: enumerate, command, subscribe, and report unavailability. */
 export interface DeviceSource {
-  /** Short, stable identifier for this source (e.g. "zigbee", "shelly", "nanoleaf", "state"). Never contains the qualified-id delimiter. */
+  /** Short, stable source id (e.g. "zigbee", "shelly"); never contains the qualified-id delimiter. */
   readonly id: string;
 
-  /**
-   * Whether this source's backing service/configuration is present. `false`
-   * means enumeration yields no devices and commands are rejected as
-   * unavailable, without the source throwing. This does not imply `start()`
-   * succeeded; the aggregate reports that separately as `DeviceSourceStatus.started`.
-   */
+  /** Backing service present; `false` yields empty enumeration and unavailable commands without throwing; does not imply `start()` succeeded (`DeviceSourceStatus.started` reports separately). */
   readonly available: boolean;
 
-  /**
-   * Whether the source has completed at least one authoritative enumeration this boot.
-   * Guards destructive reconciliation: a source that has not enumerated yet may be
-   * transiently empty, so its device-state store records must not be pruned. Implementations
-   * should report it once they have enumerated; omitting it is treated as not-yet-enumerated.
-   */
+  /** True once at least one authoritative enumeration completed this boot; guards destructive pruning because a not-yet-enumerated source may be transiently empty and its device-state records must not be pruned; omitted/undefined = not enumerated. */
   readonly hasEnumerated?: boolean;
 
   /** Begin producing devices: replay known inventory and subscribe to change/freshness mechanisms. */
@@ -53,33 +35,23 @@ export interface DeviceSource {
   /** Release every listener, subscription, and timer created in `start()`. */
   stop(): Promise<void> | void;
 
-  /** Enumerate every device currently known to this source. Empty when unavailable. */
+  /** Enumerate every device currently known to this source; empty when unavailable. */
   list(): DeviceDescriptor[];
 
   /** Look up one device by its source-scoped device identifier (not the qualified id). */
   get(deviceId: string): DeviceDescriptor | undefined;
 
-  /**
-   * Dispatch a command to one of this source's devices. An invalid command is
-   * rejected rather than thrown, and must not reach the device's transport.
-   */
+  /** Dispatch a command; an invalid command is rejected rather than thrown and must not reach the device transport. */
   command(deviceId: string, properties: Record<string, unknown>): Promise<DeviceCommandOutcome>;
 
-  /** Subscribe to every device change this source produces. Returns an unsubscribe function. */
+  /** Subscribe to every device change this source produces; returns an unsubscribe function. */
   subscribe(listener: DeviceChangeListener): () => void;
 
-  /**
-   * Subscribe to device-set changes that arrive without a descriptor notification — a
-   * removal, or a group-list change — so a consumer can reconcile disappearances.
-   * Returns an unsubscribe function. Omitting this method is safe.
-   */
+  /** Subscribe to device-set changes arriving without a descriptor notification (removal or group-list change); returns unsubscribe; omitting is safe. */
   onDeviceSetChanged?(listener: () => void): () => void;
 }
 
-/**
- * Convenience helper for a source's `list()`/`get()` implementations: builds
- * a descriptor's `qualifiedId` from the source's own `id` and a device id.
- */
+/** Build a descriptor's `qualifiedId` from the source's own `id` and a device id. */
 export function qualifyDeviceId(sourceId: string, deviceId: string): string {
   return formatQualifiedId(sourceId, deviceId);
 }

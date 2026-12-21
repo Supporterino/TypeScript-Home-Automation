@@ -1,18 +1,10 @@
-/**
- * Bridge `AggregateDeviceSource` changes onto the shared `EventBus`'s device
- * categories. A first notification emits `device_appeared`; a tracked device emits
- * `device_state`/`device_reachability`, and every topology change reconciles removals.
- * Store reconciliation is gated on a source having completed an authoritative
- * enumeration, so a source still waiting for its retained list cannot prune the
- * records a restart would seed from.
- */
 import type { EventBus } from "../events/event-bus.js";
 import type { AggregateDeviceSource } from "./aggregate.js";
 import type { DeviceDescriptor } from "./device-source.js";
 import type { DeviceStateStore } from "./device-state-store.js";
 import { parseQualifiedId } from "./qualified-id.js";
 
-/** Structural (non-reference) equality good enough for state property values, which are primitives or small plain objects. */
+/** Structural (non-reference) equality for state values, which are primitives or small plain objects. */
 function valuesEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a === "object" && a !== null && typeof b === "object" && b !== null) {
@@ -25,7 +17,7 @@ function valuesEqual(a: unknown, b: unknown): boolean {
   return false;
 }
 
-/** The subset of a device's state that changed between two observations, including keys that were removed. */
+/** State keys that changed or were removed between two observations. */
 function diffState(
   previous: Record<string, unknown>,
   current: Record<string, unknown>,
@@ -40,10 +32,7 @@ function diffState(
   return changed;
 }
 
-/**
- * Wire every device change from `devices` onto `eventBus`'s device categories and
- * return an unsubscribe function; seeds its snapshot from `devices.list()`.
- */
+/** Wire device changes onto `eventBus` and return an unsubscribe; first notification emits `device_appeared`, tracked ones emit `device_state`/`device_reachability`, and topology changes reconcile removals. */
 export function wireDeviceEvents(
   devices: AggregateDeviceSource,
   eventBus: EventBus,
@@ -54,10 +43,10 @@ export function wireDeviceEvents(
     tracked.set(descriptor.qualifiedId, descriptor);
   }
 
-  /** Source ids already reconciled; used to detect a source newly becoming ready. */
+  /** Source ids already reconciled. */
   const reconciled: Set<string> = new Set();
 
-  /** Source ids that are available and have completed an authoritative enumeration. */
+  /** Source ids available and enumerated; pruning is gated on this because a source awaiting its retained list cannot authorize absence. */
   function readySourceIds(): Set<string> {
     return new Set(
       devices
@@ -67,11 +56,7 @@ export function wireDeviceEvents(
     );
   }
 
-  /**
-   * Reconcile the store. On a descriptor notification this runs only when a source has
-   * newly become ready; an applied authoritative list (`force`) always re-checks, because a
-   * payload can remove a device or group without emitting any descriptor notification.
-   */
+  /** Reconcile the store when a source newly becomes ready or on `force` (a payload may remove a device without a descriptor), passing only ready-now sources so unavailable ones keep records. */
   function reconcileReadySources(force: boolean): void {
     if (!deviceStateStore) return;
 
@@ -84,23 +69,14 @@ export function wireDeviceEvents(
       newlyReady = true;
     }
 
-    // Hand the store only the sources ready *now*: the accumulated set merely decides
-    // whether a reconcile is due, so a source that has since become unavailable keeps its
-    // records instead of being pruned by another source's notification.
     if (newlyReady || force) {
       reconcileStore(deviceStateStore, devices, ready);
     }
   }
 
-  /**
-   * Sweep devices that dropped out of enumeration and reconcile the store. Run after every
-   * descriptor notification and whenever a source reports a device-set change that produced
-   * no descriptor (a removal-only `bridge/devices` or any `bridge/groups` payload).
-   */
+  /** Sweep devices that dropped out of enumeration and reconcile the store after every descriptor or device-set topology change. */
   function reconcileTopology(force: boolean): void {
-    // Only a source that is available and has enumerated can authoritatively report a
-    // removal; a down or not-yet-enumerated source may be transiently empty, so its
-    // tracked devices are kept rather than marked disappeared.
+    // Only an available, enumerated source can authoritatively report a removal; others may be transiently empty.
     const reportableSources = readySourceIds();
     const live = new Set(devices.list().map((d) => d.qualifiedId));
     for (const qualifiedId of Array.from(tracked.keys())) {
@@ -108,8 +84,7 @@ export function wireDeviceEvents(
       const source = sourceIdOf(qualifiedId);
       if (source === undefined || !reportableSources.has(source)) continue;
       tracked.delete(qualifiedId);
-      // A device no longer enumerated has its record removed, so it cannot
-      // reappear after a restart.
+      // Prune the store record so the device cannot reappear after restart.
       deviceStateStore?.prune(qualifiedId);
       eventBus.emit({ category: "device_disappeared", qualifiedId });
     }
@@ -117,8 +92,7 @@ export function wireDeviceEvents(
     reconcileReadySources(force);
   }
 
-  // Reconcile once at wiring time; this prunes a record whose device was removed while
-  // the engine was stopped, as soon as its source has an authoritative enumeration.
+  // Reconcile at wiring time so a record removed while stopped is pruned once enumerated.
   reconcileTopology(false);
 
   const unsubscribeDescriptors = devices.subscribe((descriptor) => {
@@ -146,13 +120,11 @@ export function wireDeviceEvents(
       }
     }
 
-    // A retained bridge payload both changes the device set and flips readiness, so
-    // reconcile newly enumerated sources after every notification.
+    // A retained payload changes the device set and readiness, so reconcile after every notification.
     reconcileTopology(false);
   });
 
-  // A topology change with no descriptor notification (removal-only device list, any
-  // group list) still has to prune and reconcile immediately.
+  // Topology changes without a descriptor notification still prune and reconcile immediately.
   const unsubscribeSetChanges = devices.onDeviceSetChanged(() => reconcileTopology(true));
 
   return () => {
@@ -161,11 +133,7 @@ export function wireDeviceEvents(
   };
 }
 
-/**
- * Prune every store record whose device is absent from the live enumeration and whose
- * owning source is in `readySourceIds`; a record for an unavailable or not-yet-enumerated
- * source, or an unparsable id, is kept.
- */
+/** Prune store records absent from live enumeration whose owning source is ready; unavailable, pending, or unparsable sources are kept. */
 function reconcileStore(
   store: DeviceStateStore,
   devices: AggregateDeviceSource,

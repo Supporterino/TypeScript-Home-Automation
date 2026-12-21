@@ -1,17 +1,9 @@
-/**
- * Qualified device identifier formatting and parsing: joins a source identifier and
- * a device identifier with `:`, and parses by splitting on the first occurrence only,
- * since a device identifier may itself contain the delimiter.
- */
+/** Qualified device ids join source and device identifiers with `:`, splitting only on the first delimiter; a device id may contain it. */
 
-/** The single delimiter used to join a source identifier and a device identifier. */
+/** Delimiter joining a source identifier and a device identifier. */
 export const QUALIFIED_ID_DELIMITER = ":";
 
-/**
- * Join a source identifier and a device identifier into one qualified identifier.
- *
- * @throws Error if `source` itself contains the delimiter.
- */
+/** Join source and device identifiers into a qualified id. @throws Error if `source` contains the delimiter. */
 export function formatQualifiedId(source: string, deviceId: string): string {
   if (source.includes(QUALIFIED_ID_DELIMITER)) {
     throw new Error(
@@ -21,18 +13,13 @@ export function formatQualifiedId(source: string, deviceId: string): string {
   return `${source}${QUALIFIED_ID_DELIMITER}${deviceId}`;
 }
 
-/** The result of parsing a qualified identifier back into its two parts. */
+/** The result of parsing a qualified identifier into its source and device parts. */
 export interface ParsedQualifiedId {
   source: string;
   deviceId: string;
 }
 
-/**
- * Parse a qualified identifier into its source and device identifier, splitting on the
- * first delimiter only.
- *
- * @throws Error if the identifier carries no delimiter at all.
- */
+/** Parse a qualified id, splitting on the first delimiter only. @throws Error if the identifier carries no delimiter. */
 export function parseQualifiedId(qualifiedId: string): ParsedQualifiedId {
   const index = qualifiedId.indexOf(QUALIFIED_ID_DELIMITER);
   if (index === -1) {

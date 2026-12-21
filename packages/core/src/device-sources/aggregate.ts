@@ -1,7 +1,4 @@
-/**
- * The aggregate device accessor spanning every registered `DeviceSource`, exposed
- * as `Engine.devices`. Stamps `hidden` onto every descriptor in all delivery paths.
- */
+/** Aggregate over every registered `DeviceSource` (`Engine.devices`); stamps `hidden` on all delivery paths. */
 import type { Logger } from "pino";
 import type { DeviceVisibility } from "../device-visibility.js";
 import type {
@@ -12,26 +9,14 @@ import type {
 } from "./device-source.js";
 import { parseQualifiedId } from "./qualified-id.js";
 
-/**
- * Availability, start status, and enumeration readiness of one registered source,
- * as reported by the aggregate.
- */
+/** Availability, start status, and enumeration readiness of one registered source. */
 export interface DeviceSourceStatus {
   id: string;
-  /**
-   * Whether the source's backing service or configuration is present; see
-   * `DeviceSource.available`. A source that failed to start can still report `true`
-   * here, which is why `started` is reported separately.
-   */
+  /** Backing service present; a source that failed to start can still report `true`, so `started` is reported separately. */
   available: boolean;
-  /**
-   * Whether this aggregate started the source successfully. `false` means `start()`
-   * threw and the source was logged and omitted from the running set, or that the
-   * source was never asked to start — either way it will never enumerate, so a
-   * consumer waiting for enumeration must not wait on it.
-   */
+  /** Started by this aggregate; `false` means `start()` threw (logged and omitted) or was never called, so it will never enumerate and must not be waited on. */
   started: boolean;
-  /** Whether the source has completed an authoritative enumeration; see `DeviceSource.hasEnumerated`. */
+  /** Whether the source has completed an authoritative enumeration. */
   hasEnumerated: boolean;
 }
 
@@ -55,11 +40,7 @@ export class AggregateDeviceSource {
     }
   }
 
-  /**
-   * Start every source. A source whose backing service or configuration is
-   * absent, or which throws while starting, is logged and left out of the
-   * running set without failing the others or this call.
-   */
+  /** Start every source; an absent or throwing source is logged and omitted without failing the others or this call. */
   async start(): Promise<void> {
     for (const source of this.allSources) {
       try {
@@ -84,7 +65,7 @@ export class AggregateDeviceSource {
     }
   }
 
-  /** Stop every source that was successfully started, in the same order. */
+  /** Stop every successfully started source in the same order, then clear all listeners. */
   async stop(): Promise<void> {
     for (const source of this.started) {
       try {
@@ -102,10 +83,7 @@ export class AggregateDeviceSource {
     this.listeners.clear();
   }
 
-  /**
-   * Enumerate every device from every available source, including hidden devices;
-   * used to reconcile appearances, disappearances, and room membership.
-   */
+  /** Enumerate every device from every available source, including hidden devices. */
   list(): DeviceDescriptor[] {
     const devices: DeviceDescriptor[] = [];
     for (const source of this.allSources) {
@@ -115,15 +93,12 @@ export class AggregateDeviceSource {
     return devices;
   }
 
-  /**
-   * Enumerate every visible device — {@link list} minus hidden devices — for
-   * consumers that present devices to a person, such as the HomeKit bridge.
-   */
+  /** Enumerate visible devices ({@link list} minus hidden devices). */
   listVisible(): DeviceDescriptor[] {
     return this.list().filter((d) => !d.hidden);
   }
 
-  /** Look up one device by qualified identifier. */
+  /** Look up one device by qualified id; a parse failure or absent/unavailable source returns `undefined`. */
   get(qualifiedId: string): DeviceDescriptor | undefined {
     let parsed: { source: string; deviceId: string };
     try {
@@ -137,10 +112,7 @@ export class AggregateDeviceSource {
     return descriptor ? this.stamp(descriptor) : undefined;
   }
 
-  /**
-   * Report which sources exist, whether each is available and was started, and
-   * whether it has enumerated.
-   */
+  /** Availability, start status, and enumeration readiness of every source. */
   sources(): DeviceSourceStatus[] {
     return this.allSources.map((source) => ({
       id: source.id,
@@ -150,7 +122,7 @@ export class AggregateDeviceSource {
     }));
   }
 
-  /** Dispatch a command to the device named by a qualified identifier. */
+  /** Dispatch a command; parse failure or absent source returns `not_found`, unavailable source returns `unavailable`. */
   async command(
     qualifiedId: string,
     properties: Record<string, unknown>,
@@ -167,25 +139,20 @@ export class AggregateDeviceSource {
     return source.command(parsed.deviceId, properties);
   }
 
-  /** Subscribe to device changes across every source. Returns an unsubscribe function. */
+  /** Subscribe to device changes across every source; returns an unsubscribe function. */
   subscribe(listener: DeviceChangeListener): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
-  /**
-   * Subscribe to device-set changes that arrive without a descriptor notification — a
-   * removal, or a group-list change — so a consumer can reconcile disappearances.
-   * Returns an unsubscribe function.
-   */
+  /** Subscribe to device-set changes arriving without a descriptor notification (removal or group-list change); returns unsubscribe. */
   onDeviceSetChanged(listener: () => void): () => void {
     this.setChangedListeners.add(listener);
     return () => this.setChangedListeners.delete(listener);
   }
 
   private notify(descriptor: DeviceDescriptor): void {
-    // Stamped here too: subscriber-delivered descriptors bypass list()/get(),
-    // so skipping this would leave `hidden` unset on live updates.
+    // Stamped by AggregateDeviceSource: subscriber descriptors bypass list()/get(), so hidden is set here for live updates.
     const stamped = this.stamp(descriptor);
     for (const listener of this.listeners) {
       try {

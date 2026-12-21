@@ -1,8 +1,3 @@
-/**
- * Command validation against a device's declared capability schema. Every
- * `DeviceSource.command()` validates through {@link validateCommand} before
- * touching its transport, so an invalid property never reaches a device.
- */
 import {
   type Capability,
   type CapabilityValueType,
@@ -11,10 +6,7 @@ import {
 
 export type CommandValidationResult = { ok: true } | { ok: false; error: string };
 
-/**
- * Flatten a capability tree into a `property -> Capability` map, walking into `features`
- * for container capabilities; a later duplicate property overwrites an earlier one.
- */
+/** Flatten a capability tree into a `property -> Capability` map, walking `features`; a later duplicate property overwrites an earlier one. */
 export function flattenByProperty(
   capabilities: Capability[],
   into: Map<string, Capability> = new Map(),
@@ -48,8 +40,7 @@ function validateValue(capability: Capability, value: unknown): CommandValidatio
 
   switch (capability.valueType) {
     case "boolean": {
-      // A boolean property is valid as a real boolean (keeping existing callers
-      // working) or as one of the capability's declared on/off values.
+      // Boolean accepts a real boolean (existing callers) or the capability's declared on/off value.
       if (typeof value === "boolean") return { ok: true };
       const onValue = capability.valueOn ?? true;
       const offValue = capability.valueOff ?? false;
@@ -104,17 +95,13 @@ function validateValue(capability: Capability, value: unknown): CommandValidatio
       }
       return { ok: true };
 
-    // Composite/list/unknown capabilities carry a source-defined shape, so a known,
-    // writable property of these kinds is accepted without further enforcement.
+    // Composite/list/unknown capabilities carry a source-defined shape, so a known writable property is accepted without further enforcement.
     default:
       return { ok: true };
   }
 }
 
-/**
- * Validate a command's properties against a device's declared capability schema, rejecting
- * an undeclared, read-only, or out-of-range property with a descriptive error.
- */
+/** Validate command properties against capabilities before transport, rejecting unknown, read-only, or out-of-range properties. */
 export function validateCommand(
   capabilities: Capability[],
   properties: Record<string, unknown>,
@@ -136,11 +123,7 @@ export function validateCommand(
   return { ok: true };
 }
 
-/**
- * Translate a validated command's properties into the target capability's declared
- * encoding immediately before dispatch: a real boolean is composed into the
- * capability's on/off value, and any other value is left untouched.
- */
+/** Translate a validated command immediately before dispatch: a real boolean is composed to the declared on/off value; other values are untouched. */
 export function translateCommandProperties(
   capabilities: Capability[],
   properties: Record<string, unknown>,
