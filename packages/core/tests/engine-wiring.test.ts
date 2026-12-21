@@ -447,14 +447,40 @@ describe("buildEngineWiring", () => {
 
   it("Public exports and type-only imports are preserved", () => {
     // scenario: Public exports and type-only imports are preserved
-    const source = readFileSync(new URL("../src/engine-wiring.ts", import.meta.url), "utf8");
-    const engineImports = source.match(/import\s+(?:type\s+)?[^;]*?from\s+["']\.\/engine\.js["']/g);
+    const wiringSource = readFileSync(new URL("../src/engine-wiring.ts", import.meta.url), "utf8");
+    const engineSource = readFileSync(new URL("../src/engine.ts", import.meta.url), "utf8");
+    const indexSource = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
+    const engineImports = wiringSource.match(
+      /import\s+(?:type\s+)?[^;]*?from\s+["']\.\/engine\.js["']/g,
+    );
 
     expect(engineImports).not.toBeNull();
     expect(engineImports?.length ?? 0).toBeGreaterThan(0);
     for (const statement of engineImports ?? []) {
       expect(statement.startsWith("import type")).toBe(true);
     }
+
+    expect(engineSource).toContain("export function createEngine");
+    expect(engineSource).toContain("export function createStreamOnlyLogger");
+    expect(engineSource).toContain("export interface Engine");
+    expect(engineSource).toContain("export interface EngineOptions");
+    expect(engineSource).toContain("export interface HomekitServiceContext");
+    expect(engineSource).toContain("export type HomekitServiceFactory");
+    expect(engineSource).toContain("export type ServiceFactory");
+
+    for (const name of [
+      "createEngine",
+      "createStreamOnlyLogger",
+      "Engine",
+      "EngineOptions",
+      "HomekitServiceContext",
+      "HomekitServiceFactory",
+      "ServiceFactory",
+    ]) {
+      expect(indexSource).toContain(name);
+    }
+    expect(indexSource).not.toContain("engine-wiring");
+    expect(indexSource).not.toContain("buildEngineWiring");
   });
 
   it("State mapping stays out of the wiring module", () => {
@@ -469,5 +495,85 @@ describe("buildEngineWiring", () => {
     expect(source).not.toContain("WALL_PREFIX");
     expect(source).not.toContain("isReservedStateKey");
     expect(source).not.toContain("onAnyChange");
+  });
+});
+
+describe("engine delegation", () => {
+  it("The engine delegates the mapping to the helper", () => {
+    // scenario: The engine delegates the mapping to the helper
+    const wiringSource = readFileSync(new URL("../src/engine-wiring.ts", import.meta.url), "utf8");
+    const engineSource = readFileSync(new URL("../src/engine.ts", import.meta.url), "utf8");
+
+    expect(wiringSource.match(/wireStateEvents\(stateManager, eventBus\)/g)).toHaveLength(1);
+    expect(engineSource).not.toContain("wireStateEvents");
+  });
+
+  it("The mapping remains only in the helper", () => {
+    // scenario: The mapping remains only in the helper
+    const engineSource = readFileSync(new URL("../src/engine.ts", import.meta.url), "utf8");
+    const wiringSource = readFileSync(new URL("../src/engine-wiring.ts", import.meta.url), "utf8");
+
+    for (const source of [engineSource, wiringSource]) {
+      expect(source).not.toContain("AUTOMATION_ENABLED_PREFIX");
+      expect(source).not.toContain("ROOM_PREFIX");
+      expect(source).not.toContain("ROOM_ASSIGNMENT_PREFIX");
+      expect(source).not.toContain("WALL_PREFIX");
+      expect(source).not.toContain("isReservedStateKey");
+      expect(source).not.toContain("onAnyChange");
+    }
+  });
+
+  it("createEngine consumes the wiring result and constructs no components", () => {
+    // scenario: createEngine consumes the wiring result and constructs no components
+    const source = readFileSync(new URL("../src/engine.ts", import.meta.url), "utf8");
+
+    expect(source).toContain('from "./engine-wiring.js"');
+    expect(source).toContain("buildEngineWiring({ options, config, logger, eventBus })");
+    for (const construction of [
+      "new MqttService",
+      "new CronScheduler",
+      "new HttpClient",
+      "new StateManager",
+      "new ServiceRegistry",
+      "new DeviceRegistry",
+      "new DeviceVisibility",
+      "new DeviceStateStore",
+      "new AggregateDeviceSource",
+      "new ZigbeeDeviceSource",
+      "new ZigbeeGroupDeviceSource",
+      "new ShellyDeviceSource",
+      "new NanoleafDeviceSource",
+      "new StateDeviceSource",
+      "new EnergyAggregator",
+      "new RoomManager",
+      "new WallManager",
+      "new HttpServer",
+      "new AutomationManager",
+    ]) {
+      expect(source).not.toContain(construction);
+    }
+    expect(source).not.toContain("resolveService");
+    expect(source).not.toContain("WELL_KNOWN");
+  });
+
+  it("engine.ts retains config, logging, readiness, teardown, and lifecycle", () => {
+    // scenario: engine.ts retains config, logging, readiness, teardown, and lifecycle
+    const source = readFileSync(new URL("../src/engine.ts", import.meta.url), "utf8");
+
+    for (const marker of [
+      "loadConfig()",
+      "new LogBuffer(2500)",
+      "createStreamOnlyLogger",
+      "new EventBus()",
+      "logBuffer.subscribe",
+      "emitReadinessIfChanged",
+      "mqtt.onConnectionChange",
+      "teardownSteps",
+      "runTeardown",
+      "async start()",
+      "async stop()",
+    ]) {
+      expect(source).toContain(marker);
+    }
   });
 });
