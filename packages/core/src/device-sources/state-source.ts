@@ -1,7 +1,6 @@
 /**
- * The state-toggle `DeviceSource`: promotes a `StateManager` boolean toggle to an
- * ordinary device. Toggles are declared explicitly, so the source never derives
- * devices from keys the engine writes for its own purposes.
+ * State-toggle `DeviceSource`: explicit `StateManager` toggles as devices, never
+ * auto-derived from engine-internal keys.
  */
 
 import type { Capability } from "@ts-ha/shared";
@@ -116,14 +115,9 @@ export class StateDeviceSource implements DeviceSource {
     return () => this.listeners.delete(listener);
   }
 
-  // ---------------------------------------------------------------------------
-  // Internal
-  // ---------------------------------------------------------------------------
-
   private notify(stateKey: string): void {
     const descriptor = this.toDescriptor(stateKey);
-    // Recorded for durability/pruning only: `toDescriptor` reads the backing
-    // `StateManager`, so the store's seed path is never consulted here.
+    // Durability/pruning only; reads come from `StateManager`, never the store seed.
     this.deviceStateStore?.record(descriptor.qualifiedId, descriptor.state, descriptor.observation);
     for (const listener of this.listeners) {
       try {

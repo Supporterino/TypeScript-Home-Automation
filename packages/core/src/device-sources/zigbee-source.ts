@@ -1,7 +1,6 @@
 /**
- * The Zigbee `DeviceSource`, layered over the `DeviceRegistry`. A device's stable
- * identity is its IEEE address, so a Zigbee2MQTT rename is invisible to a consumer
- * holding the qualified identifier.
+ * Zigbee `DeviceSource` over `DeviceRegistry`: stable identity is the IEEE address,
+ * so a Zigbee2MQTT rename is invisible to qualified-id consumers.
  */
 
 import type { Capability } from "@ts-ha/shared";
@@ -138,10 +137,6 @@ export class ZigbeeDeviceSource implements DeviceSource {
     return () => this.setChangedListeners.delete(listener);
   }
 
-  // ---------------------------------------------------------------------------
-  // Internal
-  // ---------------------------------------------------------------------------
-
   private findByIeeeAddress(ieeeAddress: string): ZigbeeDevice | undefined {
     return this.registry?.getDevices().find((d) => d.ieee_address === ieeeAddress);
   }
@@ -167,8 +162,7 @@ export class ZigbeeDeviceSource implements DeviceSource {
 
   private notify(device: ZigbeeDevice): void {
     const descriptor = this.toDescriptor(device);
-    // Recorded for durability/pruning: when `toDescriptor` seeded from the store, this
-    // re-record writes the same state and the stored observation, leaving the seed intact.
+    // Durability/pruning only: re-records the same state/observation a store seed used.
     this.deviceStateStore?.record(descriptor.qualifiedId, descriptor.state, descriptor.observation);
     for (const listener of this.listeners) {
       try {
@@ -182,8 +176,8 @@ export class ZigbeeDeviceSource implements DeviceSource {
   private toDescriptor(device: ZigbeeDevice): DeviceDescriptor {
     const qualifiedId = qualifyDeviceId(this.id, device.ieee_address);
     const registryState = this.registry?.getDeviceState(device.friendly_name);
-    // `=== undefined`, not truthiness: a real `{}` payload from the registry is a fresh
-    // observation and must win over a stored seed.
+    // `=== undefined`, not truthiness: a real `{}` payload is a fresh observation
+    // and must win over a stored seed.
     const stored =
       registryState === undefined ? this.deviceStateStore?.get(qualifiedId) : undefined;
     const state = registryState ?? stored?.state ?? {};

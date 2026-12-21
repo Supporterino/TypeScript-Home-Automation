@@ -160,10 +160,6 @@ describe("NanoleafDeviceSource", () => {
     expect(getSpy.mock.calls.length).toBe(callsAtStop);
   });
 
-  // -------------------------------------------------------------------------
-  // Durable device state store
-  // -------------------------------------------------------------------------
-
   it("seeds enumeration from the durable store's last-known state before any poll", () => {
     const store = new DeviceStateStore(logger, { persist: false });
     const storedObservation = {
@@ -179,8 +175,7 @@ describe("NanoleafDeviceSource", () => {
 
     const nanoleaf = new NanoleafService(createMockHttp(), logger);
     nanoleaf.register("panels", { host: "192.168.1.60", token: "abc" });
-    // Not started: no poll has observed the device, so enumeration must use the
-    // store's restored value verbatim.
+    // Not started: enumeration must use the store's restored value verbatim.
     const source = new NanoleafDeviceSource(nanoleaf, logger, 1_000_000, store);
 
     const device = source.get("panels");

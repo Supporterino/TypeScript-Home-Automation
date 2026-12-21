@@ -165,8 +165,7 @@ describe("StateDeviceSource", () => {
     const source = new StateDeviceSource(state, [], logger);
     source.start();
 
-    // Room assignment and automation-enabled-flag-shaped keys written directly
-    // must not appear as devices merely because they exist in the store.
+    // Engine-internal keys written directly must not appear as devices.
     state.set("some_room_assignment", "kitchen");
     state.setInternal("$internal:automation-enabled:my-automation", false);
 
@@ -201,10 +200,6 @@ describe("StateDeviceSource", () => {
     expect(seen).toEqual([]);
   });
 
-  // -------------------------------------------------------------------------
-  // Durable device state store
-  // -------------------------------------------------------------------------
-
   it("records a change observation into the durable store", () => {
     const store = new DeviceStateStore(logger, { persist: false });
     const source = new StateDeviceSource(
@@ -224,10 +219,6 @@ describe("StateDeviceSource", () => {
 
     source.stop();
   });
-
-  // -------------------------------------------------------------------------
-  // Subscription delivery matches enumeration
-  // -------------------------------------------------------------------------
 
   it("delivers the same state to a subscriber as enumeration returns", () => {
     const source = new StateDeviceSource(

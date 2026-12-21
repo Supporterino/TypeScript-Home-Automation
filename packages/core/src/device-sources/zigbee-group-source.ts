@@ -1,7 +1,6 @@
 /**
- * The Zigbee group `DeviceSource`, exposing each Zigbee2MQTT group as an ordinary
- * device. A group has no exposes of its own, so member capabilities are intersected
- * and member state aggregated from the same `DeviceRegistry` `ZigbeeDeviceSource` reads.
+ * Zigbee group `DeviceSource`: groups have no exposes, so member capabilities are
+ * intersected and member state derived from the same `DeviceRegistry`.
  */
 
 import type {
@@ -34,10 +33,6 @@ import type { DeviceStateStore } from "./device-state-store.js";
 import { ZIGBEE_SOURCE_ID } from "./zigbee-source.js";
 
 export const ZIGBEE_GROUP_SOURCE_ID = "zigbee-group";
-
-// ---------------------------------------------------------------------------
-// Capability intersection
-// ---------------------------------------------------------------------------
 
 /** Intersects a numeric range across members. `"drop"` means the intersection is empty. */
 function intersectRange(caps: Capability[]): CapabilityRange | undefined | "drop" {
@@ -77,10 +72,7 @@ function intersectPermittedValues(caps: Capability[]): (string | number)[] | und
   return intersected;
 }
 
-/**
- * Intersect one property's capability across every member that declares it; returns `null`
- * when the property does not survive (incompatible type, empty range, no shared value).
- */
+/** Intersect one property across members; `null` when it does not survive. */
 function intersectCapability(caps: Capability[]): Capability | null {
   const first = caps[0];
   if (!first) return null;
@@ -126,17 +118,13 @@ function intersectCapability(caps: Capability[]): Capability | null {
   return result;
 }
 
-/** A leaf capability together with the `kind` of the top-level container it was nested under, if any. */
+/** Leaf capability plus the `kind` of its top-level container, if any. */
 interface FlattenedEntry {
   capability: Capability;
   containerKind: string | null;
 }
 
-/**
- * Like `flattenByProperty`, but also records which top-level container
- * capability (e.g. `kind: "light"`) each leaf property was nested under, so
- * intersection can rebuild that structure afterward.
- */
+/** Like `flattenByProperty`, also recording each leaf's container `kind`. */
 function flattenWithContainer(
   capabilities: Capability[],
   containerKind: string | null,
@@ -153,10 +141,7 @@ function flattenWithContainer(
   return into;
 }
 
-/**
- * Intersect the capabilities of every group member into the group's declared set: a
- * property is kept only when every member declares it compatibly.
- */
+/** Intersect member capabilities: keep a property only if every member declares it compatibly. */
 export function intersectCapabilities(memberCapabilitySets: Capability[][]): Capability[] {
   if (memberCapabilitySets.length === 0) return [];
 
@@ -201,15 +186,7 @@ export function intersectCapabilities(memberCapabilitySets: Capability[][]): Cap
   return result;
 }
 
-// ---------------------------------------------------------------------------
-// State derivation
-// ---------------------------------------------------------------------------
-
-/**
- * Derive a group's reported state from its members': a boolean reports on when any
- * member does; a numeric reports the mean across members currently on; anything no
- * member reports is omitted.
- */
+/** Derive group state: boolean on if any on; numeric mean across on members (else all reporting); unreported omitted. */
 export function deriveGroupState(
   capabilities: Capability[],
   memberStates: Record<string, unknown>[],
@@ -248,18 +225,13 @@ export function deriveGroupState(
       continue;
     }
 
-    // Other value types have no derivation rule — report the first member's
-    // value if any reports it, otherwise omit.
+    // Other value types: first reporter's value, otherwise omit.
     const reporter = memberStates.find((s) => property in s);
     if (reporter) result[property] = reporter[property];
   }
 
   return result;
 }
-
-// ---------------------------------------------------------------------------
-// Device source
-// ---------------------------------------------------------------------------
 
 export class ZigbeeGroupDeviceSource implements DeviceSource {
   readonly id = ZIGBEE_GROUP_SOURCE_ID;
@@ -346,8 +318,8 @@ export class ZigbeeGroupDeviceSource implements DeviceSource {
     const validation = validateCommand(capabilities, properties);
     if (!validation.ok) return { status: "invalid", error: validation.error };
 
-    // Published once, to the group's friendly name — Zigbee2MQTT multicasts it to
-    // every member. No optimistic state write: the reported state stays derived.
+    // Published once to the group name (Z2M multicasts); no optimistic write,
+    // reported state stays derived.
     this.mqtt.publishToDevice(
       group.friendly_name,
       translateCommandProperties(capabilities, properties),
@@ -366,10 +338,6 @@ export class ZigbeeGroupDeviceSource implements DeviceSource {
     return () => this.setChangedListeners.delete(listener);
   }
 
-  // ---------------------------------------------------------------------------
-  // Internal
-  // ---------------------------------------------------------------------------
-
   private findGroup(deviceId: string): ZigbeeGroup | undefined {
     if (!this.registry) return undefined;
     const id = Number(deviceId);
@@ -381,10 +349,7 @@ export class ZigbeeGroupDeviceSource implements DeviceSource {
     return this.registry?.getDevices().find((d) => d.ieee_address === ieeeAddress);
   }
 
-  /**
-   * Rebuild the IEEE → group-ids index and the per-member state subscriptions from
-   * the registry's current group list; called on start and on every groups change.
-   */
+  /** Rebuild the IEEE → group-ids index and member subscriptions; on start and group changes. */
   private rebuildIndexAndSubscriptions(): void {
     if (!this.registry) return;
 
@@ -429,8 +394,7 @@ export class ZigbeeGroupDeviceSource implements DeviceSource {
 
   private notify(group: ZigbeeGroup): void {
     const descriptor = this.toDescriptor(group);
-    // Recorded for durability/pruning: when `toDescriptor` seeded members from the store,
-    // this re-record writes the same derived state and the oldest member observation.
+    // Durability/pruning only: re-records the same derived state and oldest observation.
     this.deviceStateStore?.record(descriptor.qualifiedId, descriptor.state, descriptor.observation);
     for (const listener of this.listeners) {
       try {
@@ -441,11 +405,7 @@ export class ZigbeeGroupDeviceSource implements DeviceSource {
     }
   }
 
-  /**
-   * Resolves each member to its current device record, state, and observation, seeding
-   * from the durable store when the registry holds no state for it; skips any member not
-   * yet known.
-   */
+  /** Resolve member state/observation, seeding from the store when registry state is absent. */
   private resolveMembers(
     group: ZigbeeGroup,
   ): { device: ZigbeeDevice; state: Record<string, unknown>; observation: DeviceObservation }[] {
@@ -486,8 +446,7 @@ export class ZigbeeGroupDeviceSource implements DeviceSource {
       capabilities,
       members.map(({ state }) => state),
     );
-    // A group is only as fresh as its stalest member, so report the oldest observation
-    // among the members whose state it aggregates.
+    // A group is only as fresh as its stalest member: report the oldest observation.
     const observedAt =
       members.length === 0
         ? Date.now()

@@ -1,15 +1,11 @@
 /**
- * Authored capability descriptions for Shelly devices. Shelly publishes no schema to
- * derive one from, so each device type's description is hand-authored here, using the
- * same property names `ShellyDeviceSource` emits in a device's `state`.
+ * Authored capability descriptions for Shelly devices (no published schema), using the
+ * property names `ShellyDeviceSource` emits in `state`.
  */
 import type { Capability } from "@ts-ha/shared";
 import type { ShellyDeviceType } from "@ts-ha/shared/types/shelly";
 
-/**
- * Read-only cumulative active energy in watt-hours. Only metering devices declare
- * it; a non-metering device omits it rather than declaring a zero.
- */
+/** Cumulative active energy (Wh) for metering devices only; non-metering omits it. */
 const ENERGY_CAPABILITY: Capability = {
   kind: "numeric",
   property: "energy",
@@ -18,10 +14,7 @@ const ENERGY_CAPABILITY: Capability = {
   unit: "Wh",
 };
 
-/**
- * Capability description for a Shelly switch or outlet (on/off plus read-only
- * telemetry); `kind` is `"switch"` or `"outlet"`.
- */
+/** Capabilities for a switch or outlet: on/off plus read-only telemetry. */
 function switchCapabilities(kind: "switch" | "outlet", metered: boolean): Capability[] {
   const capabilities: Capability[] = [
     {
@@ -65,16 +58,10 @@ function switchCapabilities(kind: "switch" | "outlet", metered: boolean): Capabi
 /** Possible cover states, mirroring `ShellyCoverState`. */
 const COVER_STATE_VALUES = ["open", "closed", "opening", "closing", "stopped", "calibrating"];
 
-/**
- * The discrete transport commands a Shelly cover accepts, one per
- * `Cover.Open`/`Cover.Close`/`Cover.Stop` RPC, declared as a write-only enum.
- */
+/** Cover transport commands (`Cover.Open`/`Close`/`Stop`) as a write-only enum. */
 const COVER_TRANSPORT_VALUES = ["open", "close", "stop"];
 
-/**
- * Capability description for a Shelly cover: go-to position, a write-only transport
- * action, and a read-only movement state.
- */
+/** Cover capabilities: position 0–100, write-only action, read-only state. */
 const COVER_CAPABILITIES: Capability[] = [
   {
     kind: "numeric",
@@ -99,11 +86,7 @@ const COVER_CAPABILITIES: Capability[] = [
   },
 ];
 
-/**
- * Return the authored capability description for a single component channel of a
- * Shelly device. `metered` states whether this channel has reported a cumulative
- * reading; when false the energy capability is omitted.
- */
+/** Capabilities for one Shelly channel; `metered` controls whether energy is declared. */
 export function shellyCapabilitiesFor(
   type: ShellyDeviceType,
   options: { metered?: boolean } = {},

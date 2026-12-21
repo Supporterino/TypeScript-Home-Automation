@@ -1,7 +1,6 @@
 /**
- * The Nanoleaf `DeviceSource`. Nanoleaf has no push transport, so every device is
- * refreshed on a configurable interval; the effect list is exposed as an enumerated
- * writable capability whose values are the device's own reported effects.
+ * Nanoleaf `DeviceSource`: no push transport, so devices poll on a configurable
+ * interval; effects are a writable enum from the device's own reported list.
  */
 
 import type { Capability } from "@ts-ha/shared";
@@ -129,9 +128,7 @@ export class NanoleafDeviceSource implements DeviceSource {
     if (!this.nanoleaf) return { status: "unavailable" };
     if (!this.nanoleaf.getDevices().includes(deviceId)) return { status: "not_found" };
 
-    // The effect capability's permitted values are this device's own current
-    // effect list, not a static schema, so validation uses the tracked list
-    // rather than the fixed capabilities `toDescriptor()` would build.
+    // Effects are dynamic, so validate against the tracked list, not fixed capabilities.
     const effects = this.tracked.get(deviceId)?.effects ?? [];
     const validation = validateCommand(nanoleafCapabilities(effects), properties);
     if (!validation.ok) return { status: "invalid", error: validation.error };
@@ -160,15 +157,7 @@ export class NanoleafDeviceSource implements DeviceSource {
     return () => this.listeners.delete(listener);
   }
 
-  // ---------------------------------------------------------------------------
-  // Internal
-  // ---------------------------------------------------------------------------
-
-  /**
-   * One poll tick over every registered device. Per-device errors are caught,
-   * logged, and marked unreachable so one unreachable device cannot abort
-   * the tick or block the others being refreshed.
-   */
+  /** Poll every device; per-device errors are caught, logged and marked unreachable. */
   private async poll(): Promise<void> {
     if (!this.nanoleaf) return;
     for (const name of this.nanoleaf.getDevices()) {
@@ -203,8 +192,7 @@ export class NanoleafDeviceSource implements DeviceSource {
         this.notify(name);
       } catch (err) {
         this.logger.error({ err, device: name }, "Nanoleaf poll failed for device — skipping");
-        // A failed poll makes no observation: keep the last-known state and its
-        // original observation rather than stamping a new observedAt or wiping state.
+        // Failed poll: no observation, keep last-known state and original observation.
         const existing = this.trackedFor(name);
         this.tracked.set(name, {
           state: existing.state,
@@ -228,10 +216,7 @@ export class NanoleafDeviceSource implements DeviceSource {
     }
   }
 
-  /**
-   * The tracked state for a device, falling back to the durable store's last-known
-   * record (used verbatim) when there is no in-memory observation.
-   */
+  /** Tracked state, falling back to the durable store's record when no observation exists. */
   private trackedFor(name: string): TrackedNanoleafState {
     const tracked = this.tracked.get(name);
     if (tracked) return tracked;
