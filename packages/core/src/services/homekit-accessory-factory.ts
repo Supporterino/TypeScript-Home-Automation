@@ -1,52 +1,38 @@
 import { Characteristic, type Service } from "hap-nodejs";
 
-// ---------------------------------------------------------------------------
-// HAP category constants
-// (Categories is a const enum in hap-nodejs so it cannot be used with
-//  isolatedModules; numeric values are inlined here with documentation.)
-// ---------------------------------------------------------------------------
-
+// `Categories` is a const enum in hap-nodejs, unusable with isolatedModules; values are inlined.
 /** @see https://github.com/homebridge/HAP-NodeJS/blob/master/src/lib/Accessory.ts */
 export const HAP_CATEGORY_OTHER = 1;
 export const HAP_CATEGORY_LIGHTBULB = 5;
 export const HAP_CATEGORY_SWITCH = 8;
 export const HAP_CATEGORY_SENSOR = 10;
 
-// ---------------------------------------------------------------------------
-// Color-space conversion (CIE xy → hue/saturation)
-// ---------------------------------------------------------------------------
-
 /**
- * Converts CIE 1931 xy chromaticity coordinates to HomeKit Hue (0–360) and
- * Saturation (0–100). Uses the Philips Hue–recommended wide-gamut D65 matrix.
+ * Convert CIE 1931 xy chromaticity to HomeKit Hue (0–360) and Saturation (0–100) via the
+ * Philips Hue D65 wide-gamut matrix.
  */
 export function xyToHueSaturation(x: number, y: number): { hue: number; saturation: number } {
-  // Guard against degenerate inputs
   if (y === 0) return { hue: 0, saturation: 0 };
 
   const z = 1 - x - y;
-  // Assume Y = 1 (normalised luminance)
+  // Assume Y = 1 (normalised luminance).
   const Y = 1;
   const X = (Y / y) * x;
   const Z = (Y / y) * z;
 
-  // Wide-gamut sRGB matrix (D65 white point)
   let r = X * 1.656492 - Y * 0.354851 - Z * 0.255038;
   let g = -X * 0.707196 + Y * 1.655397 + Z * 0.036152;
   let b = X * 0.051713 - Y * 0.121364 + Z * 1.01153;
 
-  // Clip negatives
   r = Math.max(0, r);
   g = Math.max(0, g);
   b = Math.max(0, b);
 
-  // Apply gamma correction (sRGB)
   const applyGamma = (v: number) => (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055);
   r = applyGamma(r);
   g = applyGamma(g);
   b = applyGamma(b);
 
-  // Normalize so the largest channel = 1
   const max = Math.max(r, g, b);
   if (max > 0) {
     r /= max;
@@ -54,7 +40,6 @@ export function xyToHueSaturation(x: number, y: number): { hue: number; saturati
     b /= max;
   }
 
-  // RGB → Hue/Saturation
   const cmax = Math.max(r, g, b);
   const cmin = Math.min(r, g, b);
   const delta = cmax - cmin;
@@ -79,10 +64,6 @@ export function xyToHueSaturation(x: number, y: number): { hue: number; saturati
   };
 }
 
-// ---------------------------------------------------------------------------
-// State application helpers
-// ---------------------------------------------------------------------------
-
 /** Maps Zigbee2MQTT brightness (0–254) to HomeKit (0–100). */
 function z2mBrightnessToHap(z2m: number): number {
   return Math.round((Math.min(254, Math.max(0, z2m)) / 254) * 100);
@@ -98,10 +79,7 @@ function clampColorTemp(mired: number): number {
   return Math.round(Math.min(500, Math.max(140, mired)));
 }
 
-/**
- * Updates a Lightbulb service from a Zigbee2MQTT state payload.
- * Handles state, brightness, color_temp, and color (xy or hs).
- */
+/** Update a Lightbulb service from a Zigbee2MQTT state payload. */
 export function applyLightState(
   service: Service,
   state: Record<string, unknown>,
@@ -138,9 +116,7 @@ export function applyLightState(
   }
 }
 
-/**
- * Updates a MotionSensor service from a Zigbee2MQTT state payload.
- */
+/** Update a MotionSensor service from a Zigbee2MQTT state payload. */
 export function applyMotionState(service: Service, state: Record<string, unknown>): void {
   if (typeof state.occupancy === "boolean") {
     service.getCharacteristic(Characteristic.MotionDetected).updateValue(state.occupancy);
@@ -148,9 +124,8 @@ export function applyMotionState(service: Service, state: Record<string, unknown
 }
 
 /**
- * Updates a ContactSensor service from a Zigbee2MQTT state payload.
- * In Zigbee2MQTT `contact: true` means the magnet is near (closed).
- * HAP ContactSensorState: 0 = CONTACT_DETECTED, 1 = CONTACT_NOT_DETECTED.
+ * Update a ContactSensor service. Zigbee2MQTT `contact: true` = magnet near/closed;
+ * HAP 0 = detected, 1 = not detected.
  */
 export function applyContactState(service: Service, state: Record<string, unknown>): void {
   if (typeof state.contact === "boolean") {
@@ -164,10 +139,7 @@ export function applyContactState(service: Service, state: Record<string, unknow
   }
 }
 
-/**
- * Updates a LeakSensor service from a Zigbee2MQTT state payload.
- * HAP LeakDetected: 0 = LEAK_NOT_DETECTED, 1 = LEAK_DETECTED.
- */
+/** Update a LeakSensor service; HAP 0 = not detected, 1 = detected. */
 export function applyLeakState(service: Service, state: Record<string, unknown>): void {
   if (typeof state.water_leak === "boolean") {
     service
@@ -180,9 +152,7 @@ export function applyLeakState(service: Service, state: Record<string, unknown>)
   }
 }
 
-/**
- * Updates temperature and/or humidity sensor services from a Zigbee2MQTT state payload.
- */
+/** Update temperature and/or humidity sensor services from a Zigbee2MQTT state payload. */
 export function applyThermoState(
   tempService: Service | null,
   humidService: Service | null,
@@ -198,10 +168,7 @@ export function applyThermoState(
   }
 }
 
-/**
- * Updates a Battery service from a Zigbee2MQTT state payload.
- * HAP StatusLowBattery: 0 = BATTERY_LEVEL_NORMAL, 1 = BATTERY_LEVEL_LOW.
- */
+/** Update a Battery service; HAP 0 = normal, 1 = low (level <= 10%). */
 export function applyBatteryState(service: Service, state: Record<string, unknown>): void {
   if (typeof state.battery === "number") {
     const level = Math.min(100, Math.max(0, Math.round(state.battery)));

@@ -1,6 +1,6 @@
 /**
- * Build HAP accessories directly from the source-neutral `DeviceDescriptor` model,
- * turning the shared capability vocabulary into `hap-nodejs` services and characteristics.
+ * Build HAP accessories from the source-neutral `DeviceDescriptor` model, turning shared
+ * capabilities into `hap-nodejs` services and characteristics.
  */
 
 import type { Capability } from "@ts-ha/shared";
@@ -24,10 +24,7 @@ import {
 /** @see https://github.com/homebridge/HAP-NodeJS/blob/master/src/lib/Accessory.ts */
 const HAP_CATEGORY_WINDOW_COVERING = 14;
 
-/**
- * HAP `PositionState` values (const enum in hap-nodejs, inlined for
- * isolatedModules compatibility).
- */
+/** HAP `PositionState` values (const enum in hap-nodejs, inlined for isolatedModules). */
 const POSITION_STATE_DECREASING = 0;
 const POSITION_STATE_INCREASING = 1;
 const POSITION_STATE_STOPPED = 2;
@@ -39,40 +36,28 @@ export interface CreatedAccessory {
   updateState: (state: Record<string, unknown>) => void;
 }
 
-// ---------------------------------------------------------------------------
-// UUID seeding
-// ---------------------------------------------------------------------------
-
 /**
- * The seed string fed into `uuid.generate()` for an accessory, frozen per source;
- * exported so the characterisation test can assert it without importing `hap-nodejs`.
+ * Seed string fed into `uuid.generate()` for an accessory, frozen per source; exported so
+ * the characterisation test can assert it without importing `hap-nodejs`.
  */
 export function uuidSeedFor(
   descriptor: Pick<DeviceDescriptor, "source" | "id" | "qualifiedId">,
 ): string {
   switch (descriptor.source) {
-    // Zigbee: the IEEE address is the device's stable identity, carried
-    // unchanged as `descriptor.id` (see zigbee-source.ts), and is the frozen
-    // seed for a paired Zigbee accessory.
+    // Zigbee: the IEEE address (`descriptor.id`) is the frozen pairing seed.
     case "zigbee":
       return descriptor.id;
-    // Shelly: `shelly:<registered name>`, the frozen seed for a paired Shelly
-    // accessory.
+    // Shelly: `shelly:<registered name>` is the frozen pairing seed.
     case "shelly":
       return `shelly:${descriptor.id}`;
-    // State toggle: `state:<state key>`, the frozen seed for a paired toggle.
+    // State toggle: `state:<state key>` is the frozen pairing seed.
     case "state":
       return `state:${descriptor.id}`;
     default:
-      // A source with no prior HomeKit pairing to preserve (e.g. Nanoleaf) —
-      // the qualified id is a perfectly stable, unique seed on its own.
+      // No prior pairing to preserve (e.g. Nanoleaf); qualifiedId is stable and unique.
       return descriptor.qualifiedId;
   }
 }
-
-// ---------------------------------------------------------------------------
-// On/off — the one deliberately-named source-specific convention
-// ---------------------------------------------------------------------------
 
 /** Finds the first capability (top-level or nested) whose `kind` is one of `kinds`. */
 function findByKind(capabilities: Capability[], kinds: string[]): Capability | undefined {
@@ -87,8 +72,8 @@ function findByKind(capabilities: Capability[], kinds: string[]): Capability | u
 }
 
 /**
- * The property name a device's on/off capability is read and written through, defaulting
- * to Zigbee2MQTT's `"state"` convention when the capability declares no property.
+ * Property name for a device's on/off capability; defaults to Zigbee2MQTT's `"state"`
+ * convention when the capability declares no property.
  */
 function onOffProperty(capabilities: Capability[]): string {
   const cap = findByKind(capabilities, ["light", "switch", "outlet"]);
@@ -114,19 +99,9 @@ function applyOnOffState(service: Service, property: string, state: Record<strin
   }
 }
 
-// ---------------------------------------------------------------------------
-// Accessory factory
-// ---------------------------------------------------------------------------
-
 /**
- * Create a HAP Accessory for the given descriptor, or `null` when no supported
- * capability is detected. `onSet` is invoked with a property write when HomeKit changes
- * a writable characteristic.
- *
- * `explicitUuid` — the UUID persisted in the accessory catalog — overrides the seed
- * derivation so a catalogued accessory keeps the identity it was first bridged with,
- * even if `uuidSeedFor()` changes later. A first-seen device omits it and gets the
- * frozen seed.
+ * Create a HAP Accessory for the descriptor, or `null` when none is supported.
+ * `explicitUuid` (persisted catalog UUID) overrides `uuidSeedFor()` to keep first-bridged identity.
  */
 export function createAccessoryFromDescriptor(
   descriptor: DeviceDescriptor,
@@ -267,8 +242,7 @@ export function createAccessoryFromDescriptor(
     accessory.category = category;
     const coverService = accessory.addService(Service.WindowCovering);
 
-    // Seed initial values so the first controller read is never undefined
-    // (iOS would otherwise coerce the target to 0 and wedge the tile).
+    // Seed position 0 and stopped so iOS's first read isn't undefined or coerced to 0.
     coverService.getCharacteristic(Characteristic.CurrentPosition).updateValue(0);
     coverService.getCharacteristic(Characteristic.TargetPosition).updateValue(0);
     coverService
@@ -305,9 +279,7 @@ export function createAccessoryFromDescriptor(
       }
       coverService.getCharacteristic(Characteristic.PositionState).updateValue(positionState);
 
-      // Without a device-reported target position, settle the target to
-      // current whenever idle; while moving, leave the last commanded target
-      // in place rather than snapping it back to current.
+      // Without a reported target, settle to current when idle; leave the last target while moving.
       if (positionState === POSITION_STATE_STOPPED) {
         coverService.getCharacteristic(Characteristic.TargetPosition).updateValue(position);
       }

@@ -1,14 +1,6 @@
 /**
- * Durable accessory identity for the HomeKit bridge: a small JSON catalog in the
- * configured `persistPath` recording, per bridged accessory, the device it belongs
- * to, the capabilities it was built from, and the UUID it was created with.
- *
- * The catalog exists because a HomeKit controller identifies an accessory by its
- * bridge pairing and `aid`: an accessory that comes back with a different `aid` is
- * a new accessory, and its room, scenes, and automations are lost. Seeding the
- * bridge from this catalog before publication keeps the accessory set — and
- * therefore the identifiers — stable across a cold start with no live enumeration,
- * and reusing the persisted UUID freezes identity even if seed derivation changes.
+ * Durable accessory identity for the HomeKit bridge: a JSON catalog in `persistPath`
+ * recording each bridged accessory's device, capabilities, and frozen UUID.
  */
 import type { Capability } from "@ts-ha/shared";
 import { capabilitySchema } from "@ts-ha/shared/capabilities-schema";
@@ -27,27 +19,19 @@ const CATALOG_VERSION = 1;
 const DEFAULT_DEBOUNCE_MS = 1000;
 
 /**
- * Granularity, in ms, at which an observation alone refreshes the persisted
- * `lastSeenAt`. Device state can change many times a second; rewriting the whole
- * catalog at that rate would be pointless wear, and retention is measured in days.
- * Structural changes (a new or rebuilt accessory, a rename, a removal) always write.
+ * Observation-only refresh granularity for `lastSeenAt` (hourly); structural changes
+ * (new, rename, capability change, remove, prune) always persist.
  */
 const LAST_SEEN_PERSIST_INTERVAL_MS = 60 * 60 * 1000;
 
 const MS_PER_DAY = 86_400_000;
 
 /**
- * The UUID shape `hap-nodejs` accepts (`uuid.isValid`): 8-4-4-4-12 hex. Kept as a
- * local pattern because importing `hap-nodejs` here would defeat the service's lazy
- * load of that native module.
+ * HAP UUID shape (`uuid.isValid`), kept local to avoid eagerly loading the native module.
  */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/**
- * One catalogued accessory: everything needed to rebuild the same HAP accessory
- * with the same identity. `capabilities` is persisted in full — rather than a
- * derived summary — so the restore path and the live path call the same factory.
- */
+/** One catalogued accessory: enough to rebuild the same HAP accessory with the same identity. */
 export interface CatalogEntry {
   /** The device's qualified identifier; the catalog's key. */
   qualifiedId: string;
@@ -77,21 +61,13 @@ export interface CatalogRecordResult {
 
 /** Options for {@link HomekitAccessoryCatalog}. */
 export interface HomekitAccessoryCatalogOptions {
-  /**
-   * Milliseconds a catalog write is coalesced for before it reaches disk; `0`
-   * writes on the next tick.
-   *
-   * @default 1000
-   */
+  /** Milliseconds a catalog write is coalesced for; `0` saves on the next tick. @default 1000 */
   debounceMs?: number;
 }
 
 /** Inputs to a retention prune pass. */
 export interface PruneRequest {
-  /**
-   * Every registered source's availability, start status, and enumeration readiness
-   * this run.
-   */
+  /** Every registered source's availability, start status, and enumeration readiness this run. */
   sources: readonly DeviceSourceStatus[];
   /** Qualified ids present in the current total enumeration. */
   enumeratedIds: ReadonlySet<string>;
@@ -102,8 +78,8 @@ export interface PruneRequest {
 }
 
 /**
- * The persisted accessory catalog: an in-memory map of {@link CatalogEntry} with a
- * debounced, atomically-written JSON file behind it.
+ * The persisted accessory catalog: an in-memory map of entries backed by a debounced,
+ * atomically-written JSON file in `persistPath`.
  */
 export class HomekitAccessoryCatalog {
   private readonly byQualifiedId: Map<string, CatalogEntry> = new Map();
@@ -113,7 +89,6 @@ export class HomekitAccessoryCatalog {
 
   private readonly debounceMs: number;
 
-  /** Shared JSON-file persistence: timer, save chain, atomic write, and log lines. */
   private readonly persistence: JsonFileStore;
 
   constructor(
@@ -126,8 +101,7 @@ export class HomekitAccessoryCatalog {
       logger: this.logger,
       filePath: this.filePath,
       label: "HomeKit accessory catalog",
-      // `0` here means "write on the next tick", still coalescing a synchronous burst;
-      // the helper reads `0` as "write per mutation", so use the shortest window instead.
+      // `0` means "write on the next tick" here; the helper treats `0` as per-mutation.
       flushIntervalMs: Math.max(this.debounceMs, 1),
       serialize: () => ({
         contents: JSON.stringify({ version: CATALOG_VERSION, entries: this.entries() }, null, 2),
@@ -150,38 +124,23 @@ export class HomekitAccessoryCatalog {
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Persistence
-  // ---------------------------------------------------------------------------
-
   /**
-   * Load the catalog from disk, recovering from the `.bak` backup when the primary
-   * file is missing or unreadable. A corrupt file never fails startup: it falls back
-   * to the backup and then to an empty catalog.
+   * Load from disk, falling back to the `.bak` backup and then to an empty catalog
+   * when the primary file is missing or corrupt; startup never fails on bad data.
    */
   async load(): Promise<void> {
     await this.persistence.load();
   }
 
-  /**
-   * Schedule a debounced write. Repeated calls inside one window coalesce, so a
-   * burst of device changes produces one write.
-   */
+  /** Schedule a debounced write; repeated calls inside one window coalesce into one. */
   save(): void {
     this.persistence.scheduleSave();
   }
 
-  /**
-   * Cancel any pending write and write immediately, awaited — called on shutdown so
-   * changes inside the current debounce window are not lost.
-   */
+  /** Cancel any pending timer and persist immediately (shutdown). */
   async flush(): Promise<void> {
     await this.persistence.flush();
   }
-
-  // ---------------------------------------------------------------------------
-  // Read access
-  // ---------------------------------------------------------------------------
 
   /** Every catalogued entry, in insertion order. */
   entries(): CatalogEntry[] {
@@ -198,16 +157,9 @@ export class HomekitAccessoryCatalog {
     return this.byQualifiedId.has(qualifiedId);
   }
 
-  // ---------------------------------------------------------------------------
-  // Mutation
-  // ---------------------------------------------------------------------------
-
   /**
-   * Record a device as observed, with the UUID its accessory was actually created
-   * with. An existing entry keeps its UUID — identity is frozen — while its display
-   * name, capabilities, and `lastSeenAt` are refreshed.
-   *
-   * @returns the UUID in force and whether the capability fingerprint changed.
+   * Record an observed device with its created UUID. An existing entry keeps its UUID
+   * (identity is frozen) while display name, capabilities, and `lastSeenAt` refresh.
    */
   record(descriptor: DeviceDescriptor, uuid: string): CatalogRecordResult {
     const existing = this.byQualifiedId.get(descriptor.qualifiedId);
@@ -245,10 +197,7 @@ export class HomekitAccessoryCatalog {
     return { uuid: existing.uuid, isNew: false, capabilitiesChanged };
   }
 
-  /**
-   * Advance an entry's `lastSeenAt` without touching its identity, for a device
-   * whose accessory is already bridged.
-   */
+  /** Advance an entry's `lastSeenAt` for an already-bridged device without touching identity. */
   touch(qualifiedId: string): void {
     const entry = this.byQualifiedId.get(qualifiedId);
     if (!entry) return;
@@ -256,12 +205,7 @@ export class HomekitAccessoryCatalog {
     this.saveObservation(entry);
   }
 
-  /**
-   * Drop an entry outright — the explicit removal path (a device hidden through
-   * `DeviceVisibility`), so a later startup does not resurrect the accessory.
-   *
-   * @returns whether the entry existed.
-   */
+  /** Drop an entry outright (device hidden via `DeviceVisibility`) so it is not resurrected. */
   remove(qualifiedId: string): boolean {
     if (!this.byQualifiedId.delete(qualifiedId)) return false;
     this.persistedLastSeenAt.delete(qualifiedId);
@@ -270,13 +214,8 @@ export class HomekitAccessoryCatalog {
   }
 
   /**
-   * Drop every entry that is confirmed absent and aged out: its source is available,
-   * started this run, and has enumerated, the device is missing from the current total
-   * enumeration, and it has not been observed for longer than `retentionDays`.
-   * Entries from an unavailable, unstarted, or not-yet-enumerated source are never
-   * pruned, since their absence is not evidence of anything.
-   *
-   * @returns the pruned entries, so the caller can unbridge their accessories.
+   * Drop aged-out entries from available, started, enumerated sources; unavailable,
+   * unstarted, or unenumerated sources are never pruned. Returns the pruned entries.
    */
   prune({ sources, enumeratedIds, now, retentionDays }: PruneRequest): CatalogEntry[] {
     if (retentionDays <= 0) return [];
@@ -303,14 +242,9 @@ export class HomekitAccessoryCatalog {
     return pruned;
   }
 
-  // ---------------------------------------------------------------------------
-  // Internal
-  // ---------------------------------------------------------------------------
-
   /**
-   * Load a parsed catalog: entries are validated individually, so one hand-edited
-   * or truncated record cannot discard the rest. A structurally invalid file throws,
-   * which is what makes `readJsonWithBackup` retry with the `.bak` copy.
+   * Restore a parsed catalog, validating each entry individually; a structurally invalid
+   * file throws so the backup copy is tried.
    */
   private restore(parsed: Record<string, unknown>, file: string): void {
     if (!isPlainObject(parsed)) {
@@ -323,9 +257,7 @@ export class HomekitAccessoryCatalog {
 
     let dropped = 0;
     let collisions = 0;
-    // Deterministic duplicate handling: the first entry in file order keeps a UUID,
-    // because replaying a different accessory under a bridged UUID would steal its
-    // identity (and therefore its AID) from the one HomeKit already knows.
+    // Duplicate UUID: first entry in file order wins; replaying another steals its identity/AID.
     const uuidOwners = new Map<string, string>();
     for (const candidate of entries) {
       if (!isCatalogEntry(candidate)) {
@@ -383,9 +315,8 @@ export class HomekitAccessoryCatalog {
 }
 
 /**
- * The capability fingerprint that guards a restore: a live descriptor whose
- * capabilities stringify differently from the persisted ones rebuilds the accessory
- * with the same UUID, so it keeps its identifier but gains the new services.
+ * Fingerprint that detects capability changes on restore while preserving the UUID, so a
+ * rebuilt accessory keeps its identifier and gains the new services.
  */
 export function capabilityFingerprint(capabilities: readonly Capability[]): string {
   return JSON.stringify(capabilities);
