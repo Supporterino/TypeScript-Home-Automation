@@ -3,9 +3,8 @@ import { currentAutomationName } from "./execution-context.js";
 import type { ExecutionRecorder } from "./execution-recorder.js";
 
 /**
- * Attributes state writes to the automation currently executing, via an extra
- * `onAnyChange` subscriber (the write path is untouched). Returns an
- * unsubscribe function.
+ * Attribute state writes to the executing automation via an extra `onAnyChange`
+ * subscriber (the write path is untouched); returns an unsubscribe function.
  */
 export function wireStateWriteAttribution(
   state: StateManager,

@@ -18,9 +18,8 @@ export type {
 } from "@ts-ha/shared";
 
 /**
- * A minimal typed publish/subscribe hub for {@link StreamEvent}s. It knows nothing
- * about connections, buffering, or failure isolation — those belong to the consumer
- * (`http/event-stream.ts`) — so every producer can emit through one shared object.
+ * Minimal typed publish/subscribe hub for {@link StreamEvent}s; connections,
+ * buffering, and failure isolation belong to consumers such as `http/event-stream.ts`.
  */
 export class EventBus {
   private readonly listeners: Set<StreamEventListener> = new Set();
@@ -39,8 +38,8 @@ export class EventBus {
       try {
         listener(event);
       } catch {
-        // A subscriber's own failure handling is its responsibility; a throw
-        // here must not stop the remaining subscribers from being notified.
+        // A subscriber's own failure handling is its responsibility; a throw here
+        // must not stop the remaining subscribers from being notified.
       }
     }
   }

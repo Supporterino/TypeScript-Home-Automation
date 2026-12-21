@@ -27,8 +27,7 @@ export class CronScheduler {
 
   /** Schedule a cron job by id; `expression` is a standard cron expression. */
   schedule(id: string, expression: string, callback: () => void | Promise<void>): void {
-    // Stop any existing job for the same id before replacing it so the previous
-    // job's timer is not leaked.
+    // Stop any existing job for the same id before replacing it so its timer is not leaked.
     const existing = this.jobs.get(id);
     if (existing) {
       existing.job.stop();
@@ -37,9 +36,8 @@ export class CronScheduler {
 
     const job = CronJob.from({
       cronTime: expression,
-      // `onTick` is async and awaits the callback so both synchronous throws and
-      // asynchronous rejections are captured and logged rather than becoming
-      // unhandled rejections.
+      // `onTick` awaits the callback so sync throws and async rejections are caught and
+      // logged rather than becoming unhandled rejections.
       onTick: async () => {
         this.logger.debug({ id, expression }, "Cron job triggered");
         try {
@@ -56,9 +54,7 @@ export class CronScheduler {
     this.logger.info({ id, expression }, "Cron job scheduled");
   }
 
-  /**
-   * Remove a scheduled job by id.
-   */
+  /** Remove a scheduled job by id. */
   remove(id: string): void {
     const entry = this.jobs.get(id);
     if (entry) {
@@ -68,9 +64,7 @@ export class CronScheduler {
     }
   }
 
-  /**
-   * Remove all jobs matching a prefix (e.g. all jobs for an automation).
-   */
+  /** Remove all jobs whose id starts with `prefix`. */
   removeByPrefix(prefix: string): void {
     let count = 0;
     for (const [id, entry] of this.jobs) {
@@ -85,9 +79,7 @@ export class CronScheduler {
     }
   }
 
-  /**
-   * Stop all scheduled jobs.
-   */
+  /** Stop all scheduled jobs. */
   stopAll(): void {
     for (const entry of this.jobs.values()) {
       entry.job.stop();

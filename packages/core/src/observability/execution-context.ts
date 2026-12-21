@@ -9,15 +9,13 @@ export interface ExecutionContextStore {
 }
 
 /**
- * Backing store for the automation execution context. `AsyncLocalStorage` because it
- * survives `await`, so work after a suspension point is not mis-attributed.
+ * Backing store for the automation execution context. `AsyncLocalStorage` survives
+ * `await`, so work after a suspension point is not mis-attributed.
  */
 const storage = new AsyncLocalStorage<ExecutionContextStore>();
 
 /**
- * Run `fn` with the execution context set to `automationName`; nested calls inherit
- * the same context automatically.
- *
+ * Run `fn` with the execution context set to `automationName`; nested calls inherit it.
  * @internal
  */
 export function runInAutomationContext<T>(automationName: string, fn: () => T): T {
@@ -25,8 +23,7 @@ export function runInAutomationContext<T>(automationName: string, fn: () => T): 
 }
 
 /**
- * The name of the automation currently executing on this async call chain, or `null`
- * when called from outside any automation run.
+ * The automation currently executing on this async call chain, or `null` outside one.
  */
 export function currentAutomationName(): string | null {
   return storage.getStore()?.automationName ?? null;

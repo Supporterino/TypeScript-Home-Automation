@@ -9,13 +9,10 @@ import { WALL_PREFIX } from "../wall-manager.js";
 import type { EventBus } from "./event-bus.js";
 
 /**
- * Routes every state mutation to exactly one typed event category: reserved keys
- * are mapped by namespace, and every other reserved key is excluded from the
- * stream. Returns an unsubscribe function that removes only this subscription.
+ * Route every state mutation to one typed event category (reserved keys by namespace,
+ * other reserved keys excluded); returns an unsubscribe for this subscription only.
  */
 export function wireStateEvents(state: StateManager, events: EventBus): () => void {
-  // Route every state mutation to exactly one typed category; reserved keys are
-  // mapped by namespace, and every other reserved key is excluded from the stream.
   const handler: StateChangeHandler = (key, newValue, oldValue) => {
     if (key.startsWith(AUTOMATION_ENABLED_PREFIX)) {
       const name = key.slice(AUTOMATION_ENABLED_PREFIX.length);

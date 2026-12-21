@@ -22,9 +22,8 @@ const DEFAULT_HISTORY_LIMIT = 20;
 const DEFAULT_OBSERVED_WRITES_LIMIT = 20;
 
 /**
- * Records automation execution history and observed state writes, and broadcasts
- * execution completions to subscribers. Every consumer derives from the same `run()`
- * call so history, counters, and the completion event cannot disagree.
+ * Records execution history and observed state writes, and broadcasts completion
+ * events. All derive from one `run()` call so they cannot disagree.
  */
 export class ExecutionRecorder {
   private readonly history: Map<string, ExecutionRecord[]> = new Map();
@@ -38,9 +37,8 @@ export class ExecutionRecorder {
   ) {}
 
   /**
-   * Run `fn` inside an execution context attributed to `automationName`, timing it and
-   * recording the outcome; rethrows `fn`'s rejection unchanged. A failure while
-   * recording is logged and swallowed, never mistaken for a run failure.
+   * Run `fn` in `automationName`'s context, recording the outcome and rethrowing
+   * `fn`'s rejection unchanged; recording failures are logged and swallowed.
    */
   async run(
     automationName: string,
@@ -105,9 +103,7 @@ export class ExecutionRecorder {
   }
 
   /**
-   * Return `automationName`'s retained execution history, most recent first; empty
-   * for an automation that has never run. The caller distinguishes "never run" from
-   * "unknown automation" itself.
+   * Return `automationName`'s retained history, newest first; empty if it never ran.
    */
   getHistory(automationName: string): ExecutionRecord[] {
     const list = this.history.get(automationName);
@@ -116,8 +112,8 @@ export class ExecutionRecorder {
   }
 
   /**
-   * Record that `automationName` wrote `key`, evicting the least-recently-written key
-   * once the set exceeds the bound. Re-writing a tracked key just moves it to MRU.
+   * Record a write of `key`, evicting the least-recently-written key past the bound;
+   * re-writing a tracked key moves it to MRU and overflow sets `truncated`.
    */
   recordObservedWrite(automationName: string, key: string): void {
     let entry = this.observedWrites.get(automationName);
@@ -139,8 +135,7 @@ export class ExecutionRecorder {
   }
 
   /**
-   * Return `automationName`'s observed writes, oldest-retained first, and whether the
-   * set has been truncated. Empty and non-truncated for an automation that never wrote.
+   * Return `automationName`'s observed writes, oldest-retained first, and truncated flag.
    */
   getObservedWrites(automationName: string): ObservedWrites {
     const entry = this.observedWrites.get(automationName);
@@ -149,8 +144,8 @@ export class ExecutionRecorder {
   }
 
   /**
-   * Subscribe to execution completions; a throwing listener is logged and does not
-   * prevent the others from running. Returns an unsubscribe function.
+   * Subscribe to completions; a throwing listener is logged and others still run.
+   * Returns an unsubscribe function.
    */
   onCompletion(listener: ExecutionCompletionListener): () => void {
     this.completionListeners.add(listener);
