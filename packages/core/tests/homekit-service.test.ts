@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { Logger } from "pino";
 import pino from "pino";
 
@@ -18,18 +18,26 @@ const publishCalls: unknown[] = [];
 const bridgeEvents: string[] = [];
 // The purge flag as observed inside `publish()`, one entry per publication.
 const purgeFlagAtPublish: boolean[] = [];
+// Bridge constructor arguments, to prove the configured name and username seed.
+const bridgeConstructs: { name: string; uuid: string }[] = [];
+// Custom HAP storage paths passed to HAPStorage, in call order.
+const storagePaths: string[] = [];
 // When set, MockBridge.publish rejects with this error (reset per test).
 let publishError: Error | null = null;
 // Invoked from inside `publish()`, so a test can change device-surface behaviour for
 // the post-publication tail only (reset per test).
 let publishHook: (() => void) | null = null;
+// Invoked from inside the Bridge constructor, so a test can observe ordering.
+let onBridgeConstruct: (() => void) | null = null;
 
 class MockBridge {
   UUID: string;
   /** Mirrors the real `Accessory` flag, which defaults to purge enabled. */
   shouldPurgeUnusedIDs = true;
-  constructor(_name: string, uuidStr: string) {
+  constructor(name: string, uuidStr: string) {
     this.UUID = uuidStr;
+    bridgeConstructs.push({ name, uuid: uuidStr });
+    onBridgeConstruct?.();
   }
   disableUnusedIDPurge() {
     this.shouldPurgeUnusedIDs = false;
@@ -66,7 +74,7 @@ mock.module("hap-nodejs", () => ({
   Accessory: class {},
   Service: inertProxy,
   Characteristic: inertProxy,
-  HAPStorage: { setCustomStoragePath: (_p: string) => {} },
+  HAPStorage: { setCustomStoragePath: (p: string) => storagePaths.push(p) },
   Categories: { LIGHTBULB: 5, BRIDGE: 2, SENSOR: 10, SWITCH: 8, OTHER: 1 },
   uuid: { generate: (s: string) => `uuid-${s}` },
 }));
@@ -183,6 +191,33 @@ function makeVisibility(): DeviceVisibility {
 
 const logger = pino({ level: "silent" });
 const ctx = {} as unknown as CoreContext;
+
+type HapModules = {
+  Bridge: typeof import("hap-nodejs").Bridge;
+  HAPStorage: typeof import("hap-nodejs").HAPStorage;
+  uuid: typeof import("hap-nodejs").uuid;
+};
+
+/** The private startup steps and state, driven by the startup-step tests. */
+interface HomekitInternals {
+  loadHapModules(): Promise<HapModules | null>;
+  prepareBridge(
+    persistPath: string,
+    username: string,
+    modules: HapModules,
+  ): Promise<{ bridgeName: string; port: number }>;
+  startAccessorySources(): Promise<void>;
+  armReadyFallback(): void;
+  schedulePublish(): Promise<void>;
+  bridge: unknown;
+  catalog: { entries(): { qualifiedId: string }[] } | null;
+  catalogRestoredIds: ReadonlySet<string>;
+  catalogSource: unknown;
+  sources: unknown[];
+  publishTarget: { username: string; port: number } | null;
+  readyTimer: ReturnType<typeof setTimeout> | null;
+  deviceSourcesStarted: Promise<void> | null;
+}
 
 /** Poll `condition` until it holds, failing the test after `timeoutMs`. */
 async function waitFor(condition: () => boolean, timeoutMs = 2000): Promise<void> {
@@ -323,10 +358,13 @@ describe("HomekitService (source host)", () => {
     publishCalls.length = 0;
     bridgeEvents.length = 0;
     purgeFlagAtPublish.length = 0;
+    bridgeConstructs.length = 0;
+    storagePaths.length = 0;
     accessoryCounter = 0;
     catalogStops = 0;
     publishError = null;
     publishHook = null;
+    onBridgeConstruct = null;
     persistPath = await makePersistPath();
   });
 
@@ -439,6 +477,137 @@ describe("HomekitService (source host)", () => {
 
     await svc.onStop();
     await devices.stop();
+  });
+
+  it("Bridge preparation stops before publication", async () => {
+    const devices = new AggregateDeviceSource([], makeVisibility(), logger);
+    await writeCatalogFile(persistPath, [catalogEntry()]);
+    const capturing = makeCapturingLogger();
+    const resolvedPersistPath = resolve(persistPath);
+    const username = "AA:BB:CC:DD:EE:01";
+    let diagnosticsLoggedBeforeBridge = false;
+    onBridgeConstruct = () => {
+      diagnosticsLoggedBeforeBridge = capturing.records.some(
+        (record) => record.msg === "HomeKit HAP storage inspected at startup",
+      );
+    };
+
+    const svc = makeService(
+      devices,
+      { bridgeName: "Prepared HomeKit Bridge", port: 47129, username },
+      capturing.logger,
+    );
+    const internals = svc as unknown as HomekitInternals;
+    const modules = await internals.loadHapModules();
+    if (!modules) throw new Error("hap-nodejs mock did not load");
+
+    const result = await internals.prepareBridge(resolvedPersistPath, username, modules);
+
+    expect(result).toEqual({ bridgeName: "Prepared HomeKit Bridge", port: 47129 });
+    expect(storagePaths).toEqual([resolvedPersistPath]);
+    expect(internals.catalog?.entries().map((entry) => entry.qualifiedId)).toEqual(["shelly:plug"]);
+    expect([...internals.catalogRestoredIds]).toEqual(["shelly:plug"]);
+    expect(diagnosticsLoggedBeforeBridge).toBe(true);
+    expect(bridgeConstructs).toEqual([
+      { name: "Prepared HomeKit Bridge", uuid: `uuid-${username}` },
+    ]);
+    expect(bridgeEvents).toEqual(["disableUnusedIDPurge"]);
+    expect(internals.publishTarget).toEqual({ username, port: 47129 });
+    expect(publishCalls).toHaveLength(0);
+  });
+
+  it("Catalog source starts through the service sink", async () => {
+    const shelly = makeFakeSource("shelly", [makeDescriptor("shelly", "plug")]);
+    const devices = new AggregateDeviceSource([shelly], makeVisibility(), logger);
+    const svc = makeService(devices);
+    const internals = svc as unknown as HomekitInternals;
+    const modules = await internals.loadHapModules();
+    if (!modules) throw new Error("hap-nodejs mock did not load");
+    await internals.prepareBridge(resolve(persistPath), "CC:22:3D:E3:CE:F8", modules);
+
+    await internals.startAccessorySources();
+
+    expect(internals.catalogSource).not.toBeNull();
+    expect(internals.sources).toHaveLength(1);
+    expect(internals.sources[0]).toBe(internals.catalogSource);
+    // Started with the service's accessory sink: the source's device is bridged.
+    expect(bridged).toHaveLength(1);
+    expect(svc.getStatus().accessoryCount).toBe(1);
+
+    await svc.onStop();
+  });
+
+  it("Fallback timer branches on the readiness signal", async () => {
+    const warnDevices = new AggregateDeviceSource([], makeVisibility(), logger);
+    const warnCapturing = makeCapturingLogger();
+    const warnSvc = makeService(warnDevices, { readyTimeoutMs: 10 }, warnCapturing.logger);
+    const warnInternals = warnSvc as unknown as HomekitInternals;
+    warnInternals.deviceSourcesStarted = new Promise<void>(() => {});
+    let warnLogSeenAtSchedule = false;
+    warnInternals.schedulePublish = () => {
+      warnLogSeenAtSchedule = warnCapturing.records.some(
+        (record) =>
+          record.msg ===
+          "Engine readiness was never signalled — publishing the HomeKit bridge on the fallback timer",
+      );
+      return Promise.resolve();
+    };
+
+    warnInternals.armReadyFallback();
+    const warnTimer = warnInternals.readyTimer;
+    expect(warnTimer).not.toBeNull();
+    expect((warnTimer as unknown as { hasRef?: () => boolean }).hasRef?.()).toBe(false);
+    await waitFor(() => warnLogSeenAtSchedule && warnInternals.readyTimer === null);
+
+    const warnRecord = warnCapturing.records.find(
+      (record) =>
+        record.msg ===
+        "Engine readiness was never signalled — publishing the HomeKit bridge on the fallback timer",
+    );
+    expect(warnRecord?.level).toBe(40);
+    expect(warnRecord?.timeoutMs).toBe(10);
+    expect(
+      warnCapturing.records.some(
+        (record) =>
+          record.msg ===
+          "No engine readiness signal is configured — publishing the HomeKit bridge on the fallback timer",
+      ),
+    ).toBe(false);
+
+    const infoDevices = new AggregateDeviceSource([], makeVisibility(), logger);
+    const infoCapturing = makeCapturingLogger();
+    const infoSvc = makeService(infoDevices, { readyTimeoutMs: 10 }, infoCapturing.logger);
+    const infoInternals = infoSvc as unknown as HomekitInternals;
+    let infoLogSeenAtSchedule = false;
+    infoInternals.schedulePublish = () => {
+      infoLogSeenAtSchedule = infoCapturing.records.some(
+        (record) =>
+          record.msg ===
+          "No engine readiness signal is configured — publishing the HomeKit bridge on the fallback timer",
+      );
+      return Promise.resolve();
+    };
+
+    infoInternals.armReadyFallback();
+    const infoTimer = infoInternals.readyTimer;
+    expect(infoTimer).not.toBeNull();
+    expect((infoTimer as unknown as { hasRef?: () => boolean }).hasRef?.()).toBe(false);
+    await waitFor(() => infoLogSeenAtSchedule && infoInternals.readyTimer === null);
+
+    const infoRecord = infoCapturing.records.find(
+      (record) =>
+        record.msg ===
+        "No engine readiness signal is configured — publishing the HomeKit bridge on the fallback timer",
+    );
+    expect(infoRecord?.level).toBe(30);
+    expect(infoRecord?.timeoutMs).toBe(10);
+    expect(
+      infoCapturing.records.some(
+        (record) =>
+          record.msg ===
+          "Engine readiness was never signalled — publishing the HomeKit bridge on the fallback timer",
+      ),
+    ).toBe(false);
   });
 
   describe("deferred publication", () => {
