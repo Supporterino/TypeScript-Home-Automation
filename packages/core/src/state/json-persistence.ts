@@ -2,16 +2,7 @@ import { copyFile, mkdir, open, readFile, rename } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Logger } from "pino";
 
-/**
- * JSON-file persistence primitives shared by {@link StateManager} and
- * `DeviceStateStore`: an atomic temp-file + `fsync` + `.bak` write and a
- * load-with-backup-recovery flow, parameterised by a `label` for log lines.
- */
-
-/**
- * Load and apply a JSON file, falling back to the `.bak` backup when the primary is
- * missing or corrupt; `apply` receives the parsed object and its source path.
- */
+/** Load and apply a JSON file, falling back to `.bak` when the primary is corrupt; `apply` gets the parsed object and source path. */
 export async function readJsonWithBackup(
   filePath: string,
   logger: Logger,
@@ -34,7 +25,6 @@ export async function readJsonWithBackup(
     apply(JSON.parse(data) as Record<string, unknown>, filePath);
     return;
   } catch (err) {
-    // Primary file is corrupt/unparseable — attempt recovery from the backup.
     logger.error(
       { err, file: filePath },
       `Persisted ${label} file is corrupt, attempting backup recovery`,
@@ -53,10 +43,7 @@ export async function readJsonWithBackup(
   }
 }
 
-/**
- * Durably write `contents` to `filePath`: temp file, `fsync`, `.bak` backup, then an atomic
- * rename. The caller ensures the parent directory exists.
- */
+/** Durably write `contents`: temp file, `fsync`, `.bak` backup, then atomic rename; the caller ensures the parent directory exists. */
 export async function writeJsonAtomically(
   filePath: string,
   contents: string,
@@ -73,8 +60,7 @@ export async function writeJsonAtomically(
     await fh.close();
   }
 
-  // Best-effort backup of the previous good file — a failed backup (e.g. the
-  // file does not exist yet) MUST NOT block the primary save.
+  // Best-effort backup of the previous good file; failure must not block the primary save.
   try {
     await copyFile(filePath, `${filePath}.bak`);
   } catch (err) {
@@ -105,19 +91,10 @@ export interface JsonFileStoreOptions {
   /** Passed to the primitives for their log lines, e.g. `"state"`. */
   label: string;
 
-  /**
-   * Whether to load, schedule and write at all.
-   *
-   * @default true
-   */
+  /** Whether to load, schedule and write at all. @default true */
   persist?: boolean;
 
-  /**
-   * Milliseconds to wait after a mutation before flushing a coalesced save; `0` saves on
-   * every mutation.
-   *
-   * @default 1000
-   */
+  /** Coalescing window after a mutation in ms; `0` saves on every mutation. @default 1000 */
   flushIntervalMs?: number;
 
   /** Produce the exact contents to write plus the count reported on success. */
@@ -132,18 +109,11 @@ export interface JsonFileStoreOptions {
   /** Called when a write fails; it may throw without rejecting {@link JsonFileStore.save}. */
   onPersistFailed: (err: unknown) => void;
 
-  /**
-   * Save path a scheduled or explicit flush runs.
-   *
-   * @default () => this.save()
-   */
+  /** Save path a scheduled or explicit flush runs. @default () => this.save() */
   flushTarget?: () => Promise<void>;
 }
 
-/**
- * A JSON file behind an in-memory store: load-with-backup-recovery, chain-serialized
- * saves, and a single coalescing write-behind timer.
- */
+/** A JSON file behind an in-memory store: load-with-backup-recovery, serialized saves and one coalescing timer. */
 export class JsonFileStore {
   private readonly logger: Logger;
   private readonly filePath: string;
@@ -194,15 +164,12 @@ export class JsonFileStore {
     return next;
   }
 
-  /**
-   * Schedule a coalesced save after a mutation: the first write in an idle period starts
-   * the timer and later writes ride along. `flushIntervalMs: 0` saves on every mutation.
-   */
+  /** Coalesces mutations inside one window; the first write starts the timer and later ones ride along. */
   scheduleSave(): void {
     if (!this.persist) return;
 
     if (this.flushIntervalMs <= 0) {
-      // Fire-and-forget: performSave() never rejects, so no unhandled rejection here.
+      // Fire-and-forget is safe: the save path never rejects.
       void this.runFlushTarget();
       return;
     }
@@ -212,8 +179,7 @@ export class JsonFileStore {
       this.flushTimer = null;
       void this.runFlushTarget();
     }, this.flushIntervalMs);
-    // Never let a pending save keep the process alive on its own — the engine's
-    // graceful shutdown path calls flush() explicitly.
+    // Unref so a pending save never keeps the process alive; shutdown calls flush() explicitly.
     this.flushTimer.unref?.();
   }
 
