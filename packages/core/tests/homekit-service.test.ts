@@ -403,6 +403,44 @@ describe("HomekitService (source host)", () => {
     });
   });
 
+  it("Startup steps run in the preserved order", async () => {
+    const shelly = makeFakeSource("shelly", [makeDescriptor("shelly", "plug")]);
+    const devices = new AggregateDeviceSource([shelly], makeVisibility(), logger);
+    await devices.start();
+
+    const capturing = makeCapturingLogger();
+    const svc = makeService(devices, { readyTimeoutMs: 1000 }, capturing.logger);
+    await svc.onStart(ctx);
+
+    const diagnosticsIndex = capturing.records.findIndex(
+      (record) => record.msg === "HomeKit HAP storage inspected at startup",
+    );
+    const preparedIndex = capturing.records.findIndex(
+      (record) =>
+        record.msg ===
+        "HomeKit bridge prepared — publication deferred until the device surface is ready",
+    );
+    expect(diagnosticsIndex).toBeGreaterThanOrEqual(0);
+    expect(preparedIndex).toBeGreaterThan(diagnosticsIndex);
+
+    expect(capturing.records[preparedIndex]).toMatchObject({
+      bridgeName: "TS-Home-Automation",
+      port: 47128,
+      username: "CC:22:3D:E3:CE:F8",
+      readyTimeoutMs: 1000,
+      accessories: 1,
+      sources: ["device-catalog"],
+    });
+
+    expect(bridged).toHaveLength(1);
+    expect(bridgeEvents).toEqual(["disableUnusedIDPurge"]);
+    expect(publishCalls).toHaveLength(0);
+    expect(svc.getStatus().running).toBe(false);
+
+    await svc.onStop();
+    await devices.stop();
+  });
+
   describe("deferred publication", () => {
     it("prepares without publishing, then publishes once the engine is ready", async () => {
       const devices = new AggregateDeviceSource([], makeVisibility(), logger);

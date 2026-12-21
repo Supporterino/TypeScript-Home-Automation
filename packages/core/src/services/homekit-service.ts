@@ -109,6 +109,13 @@ function countPairedControllers(contents: string): number | null {
 
 export type { HomekitStatus } from "@ts-ha/shared";
 
+/** The lazily loaded `hap-nodejs` constructs bridge preparation needs. */
+interface HapModules {
+  Bridge: typeof Bridge;
+  HAPStorage: typeof HAPStorage;
+  uuid: typeof UuidModule;
+}
+
 /** Configuration options for the `HomekitService`. */
 export interface HomekitServiceOptions {
   /**
@@ -314,27 +321,10 @@ export class HomekitService implements ServicePlugin {
    * partial set makes HomeKit drop the accessories it does not see.
    */
   async onStart(ctx: CoreContext): Promise<void> {
-    // Lazily load hap-nodejs so that simply importing HomekitService does not
-    // evaluate the hap-nodejs module (which checks for native crypto ciphers).
-    // Under Bun we polyfill the missing chacha20-poly1305 cipher first.
-    await import("./homekit-crypto-polyfill.js");
-
-    let BridgeCtor: typeof Bridge;
-    let HAPStorageMod: typeof HAPStorage;
-    let uuidMod: typeof UuidModule;
-    try {
-      const hap = await import("hap-nodejs");
-      BridgeCtor = hap.Bridge;
-      HAPStorageMod = hap.HAPStorage;
-      uuidMod = hap.uuid;
-    } catch (err) {
-      this.logger.error({ err }, "hap-nodejs failed to load — HomeKit bridge cannot start.");
-      return;
-    }
+    const modules = await this.loadHapModules();
+    if (!modules) return;
 
     const persistPath = resolve(this.options.persistPath ?? "./homekit-persist");
-    const bridgeName = this.options.bridgeName ?? "TS-Home-Automation";
-    const port = this.options.port ?? 47128;
     const username = this.options.username ?? "CC:22:3D:E3:CE:F8";
 
     this.stopping = false;
@@ -348,10 +338,65 @@ export class HomekitService implements ServicePlugin {
       this.signalStop = resolve;
     });
 
+    const { bridgeName, port } = await this.prepareBridge(persistPath, username, modules);
+    await this.startAccessorySources();
+    this.armReadyFallback();
+
+    this.logger.info(
+      {
+        bridgeName,
+        port,
+        username,
+        readyTimeoutMs: this.readyTimeoutMs,
+        accessories: this.accessories.size,
+        sources: this.sources.map((s) => s.name),
+      },
+      "HomeKit bridge prepared — publication deferred until the device surface is ready",
+    );
+  }
+
+  /**
+   * Lazily loads `hap-nodejs` so that simply importing `HomekitService` does not
+   * evaluate the module (which checks for native crypto ciphers). Under Bun the
+   * missing chacha20-poly1305 cipher is polyfilled first. Returns `null` after
+   * logging when loading fails.
+   */
+  private async loadHapModules(): Promise<HapModules | null> {
+    // Lazily load hap-nodejs so that simply importing HomekitService does not
+    // evaluate the hap-nodejs module (which checks for native crypto ciphers).
+    // Under Bun we polyfill the missing chacha20-poly1305 cipher first.
+    await import("./homekit-crypto-polyfill.js");
+
+    try {
+      const hap = await import("hap-nodejs");
+      return {
+        Bridge: hap.Bridge,
+        HAPStorage: hap.HAPStorage,
+        uuid: hap.uuid,
+      };
+    } catch (err) {
+      this.logger.error({ err }, "hap-nodejs failed to load — HomeKit bridge cannot start.");
+      return null;
+    }
+  }
+
+  /**
+   * Configures HAP storage, loads the accessory catalog, runs startup diagnostics,
+   * creates and configures the bridge, and records the publish target — without
+   * publishing.
+   */
+  private async prepareBridge(
+    persistPath: string,
+    username: string,
+    modules: HapModules,
+  ): Promise<{ bridgeName: string; port: number }> {
+    const bridgeName = this.options.bridgeName ?? "TS-Home-Automation";
+    const port = this.options.port ?? 47128;
+
     // Configure HAP storage before creating the bridge so pairing data survives restarts.
     // Resolve to absolute path because node-persist resolves relative paths against
     // its own __dirname inside node_modules, which is often read-only in containers.
-    HAPStorageMod.setCustomStoragePath(persistPath);
+    modules.HAPStorage.setCustomStoragePath(persistPath);
 
     // Load the accessory catalog before anything is bridged: catalogued accessories
     // are seeded first, so the bridge advertises the accessory set HomeKit already
@@ -369,17 +414,28 @@ export class HomekitService implements ServicePlugin {
 
     // Use the stable username (MAC address) as the UUID seed so the bridge
     // identity survives renames and remains unique per bridge instance.
-    this.bridge = new BridgeCtor(bridgeName, uuidMod.generate(bridgeUuidSeed(username)));
+    this.bridge = new modules.Bridge(bridgeName, modules.uuid.generate(bridgeUuidSeed(username)));
     // Identity durability: an accessory that is temporarily absent must never have
     // its AID/IID mapping recycled to a different accessory.
     this.bridge.disableUnusedIDPurge();
     this.publishTarget = { username, port };
 
+    return { bridgeName, port };
+  }
+
+  /** Builds and starts the single device-catalog accessory source. */
+  private async startAccessorySources(): Promise<void> {
     const catalogSource = await this.buildCatalogSource();
     this.catalogSource = catalogSource;
     this.sources = [catalogSource];
     await catalogSource.start(this.createSink());
+  }
 
+  /**
+   * Arms the bounded, unref'd fallback timer that publishes when `onEngineReady()`
+   * is never invoked, e.g. for an embedded or standalone service.
+   */
+  private armReadyFallback(): void {
     // An embedded or standalone service never receives `onEngineReady()`; a
     // bounded, unref'd timer keeps the bridge from staying dark without keeping
     // the host process alive. It publishes through the same gates: a slow engine
@@ -411,18 +467,6 @@ export class HomekitService implements ServicePlugin {
       void this.schedulePublish();
     }, this.readyTimeoutMs);
     this.readyTimer.unref?.();
-
-    this.logger.info(
-      {
-        bridgeName,
-        port,
-        username,
-        readyTimeoutMs: this.readyTimeoutMs,
-        accessories: this.accessories.size,
-        sources: this.sources.map((s) => s.name),
-      },
-      "HomeKit bridge prepared — publication deferred until the device surface is ready",
-    );
   }
 
   /**
