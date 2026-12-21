@@ -15,39 +15,29 @@ type InfoLabels = {
 };
 
 /**
- * Prometheus metrics service exposing device state and process health. Implements
- * `ServicePlugin`; enable it under the `"metrics"` key in the `services` map. With
- * `DEVICE_REGISTRY_ENABLED=false` no per-device gauges are populated.
+ * Prometheus metrics for device state and process health, enabled under the `"metrics"`
+ * service key; no per-device gauges when `DEVICE_REGISTRY_ENABLED=false`.
  */
 export class PrometheusMetricsService implements ServicePlugin {
   readonly serviceKey = "metrics";
 
   private readonly register: Registry;
 
-  // Per-device state handlers, keyed by friendly_name — stored for cleanup.
   private readonly stateHandlers: Map<string, DeviceStateChangeHandler> = new Map();
   private readonly deviceInfoLabels: Map<string, InfoLabels> = new Map();
   private onDeviceAddedCb: ((device: ZigbeeDevice) => void) | null = null;
   private onDeviceRemovedCb: ((device: ZigbeeDevice) => void) | null = null;
   private deviceRegistry: DeviceRegistry | null = null;
 
-  // Unsubscribes from the execution recorder's completion broadcasts; set in onStart().
   private unsubscribeFromExecutions: (() => void) | null = null;
-
-  // ── Automation execution counters ────────────────────────────────────────
 
   private readonly automationExecutionsCounter: Counter<"automation">;
   private readonly automationFailuresCounter: Counter<"automation">;
-
-  // ── Info ──────────────────────────────────────────────────────────────────
 
   private readonly deviceInfoGauge: Gauge<
     "device" | "model" | "vendor" | "type" | "ieee_address" | "power_source"
   >;
 
-  // ── State gauges ──────────────────────────────────────────────────────────
-
-  // Lighting
   private readonly stateGauge: Gauge<"device">;
   private readonly brightnessGauge: Gauge<"device">;
   private readonly colorTempGauge: Gauge<"device">;
@@ -58,8 +48,6 @@ export class PrometheusMetricsService implements ServicePlugin {
   private readonly colorRGauge: Gauge<"device">;
   private readonly colorGGauge: Gauge<"device">;
   private readonly colorBGauge: Gauge<"device">;
-
-  // Climate / environment
   private readonly temperatureGauge: Gauge<"device">;
   private readonly humidityGauge: Gauge<"device">;
   private readonly pressureGauge: Gauge<"device">;
@@ -67,66 +55,43 @@ export class PrometheusMetricsService implements ServicePlugin {
   private readonly pm25Gauge: Gauge<"device">;
   private readonly vocIndexGauge: Gauge<"device">;
   private readonly airQualityGauge: Gauge<"device">;
-
-  // Motion / occupancy
   private readonly occupancyGauge: Gauge<"device">;
-
-  // Presence
   private readonly presenceGauge: Gauge<"device">;
   private readonly targetDistanceGauge: Gauge<"device">;
   private readonly pirDetectionGauge: Gauge<"device">;
-
-  // Contact
   private readonly contactGauge: Gauge<"device">;
-
-  // Water leak
   private readonly waterLeakGauge: Gauge<"device">;
-
-  // Power monitoring
   private readonly powerGauge: Gauge<"device">;
   private readonly energyGauge: Gauge<"device">;
   private readonly voltageGauge: Gauge<"device">;
   private readonly currentGauge: Gauge<"device">;
   private readonly powerOutageCountGauge: Gauge<"device">;
-
-  // Battery
   private readonly batteryGauge: Gauge<"device">;
   private readonly batteryLowGauge: Gauge<"device">;
-
-  // Device internal
   private readonly internalTemperatureGauge: Gauge<"device">;
   private readonly deviceAgeGauge: Gauge<"device">;
-
-  // Network
   private readonly linkqualityGauge: Gauge<"device">;
-
-  // Air purifier
   private readonly fanStateGauge: Gauge<"device">;
   private readonly fanSpeedGauge: Gauge<"device">;
   private readonly filterAgeGauge: Gauge<"device">;
   private readonly replaceFilterGauge: Gauge<"device">;
   private readonly childLockGauge: Gauge<"device">;
   private readonly ledEnableGauge: Gauge<"device">;
-
-  // Misc counters
   private readonly triggerCountGauge: Gauge<"device">;
 
-  // ── All single-label gauges for batch deregister ──────────────────────────
-
+  // Single-label gauges removed together when a device is deregistered.
   private readonly allSingleLabelGauges: Gauge<"device">[];
 
   constructor(private readonly logger: Logger) {
     this.register = new Registry();
     collectDefaultMetrics({ register: this.register });
 
-    // Info
     this.deviceInfoGauge = this.makeGauge(
       "zigbee_device_info",
       "Zigbee device metadata (constant 1)",
       ["device", "model", "vendor", "type", "ieee_address", "power_source"],
     );
 
-    // Lighting
     this.stateGauge = this.makeGauge(
       "zigbee_device_state",
       "Device on/off state (1 = ON, 0 = OFF)",
@@ -149,8 +114,6 @@ export class PrometheusMetricsService implements ServicePlugin {
     this.colorRGauge = this.makeGauge("zigbee_device_color_r", "Light colour red (0-255)");
     this.colorGGauge = this.makeGauge("zigbee_device_color_g", "Light colour green (0-255)");
     this.colorBGauge = this.makeGauge("zigbee_device_color_b", "Light colour blue (0-255)");
-
-    // Climate / environment
     this.temperatureGauge = this.makeGauge(
       "zigbee_device_temperature",
       "Temperature in degrees Celsius",
@@ -167,14 +130,10 @@ export class PrometheusMetricsService implements ServicePlugin {
       "zigbee_device_air_quality",
       "Air quality ordinal (6=excellent … 0=unknown)",
     );
-
-    // Motion / occupancy
     this.occupancyGauge = this.makeGauge(
       "zigbee_device_occupancy",
       "Occupancy sensor state (1 = occupied, 0 = vacant)",
     );
-
-    // Presence
     this.presenceGauge = this.makeGauge(
       "zigbee_device_presence",
       "Presence sensor state (1 = presence detected, 0 = vacant)",
@@ -187,20 +146,14 @@ export class PrometheusMetricsService implements ServicePlugin {
       "zigbee_device_pir_detection",
       "PIR motion detection state (1 = motion detected, 0 = none)",
     );
-
-    // Contact
     this.contactGauge = this.makeGauge(
       "zigbee_device_contact",
       "Contact sensor state (1 = closed, 0 = open)",
     );
-
-    // Water leak
     this.waterLeakGauge = this.makeGauge(
       "zigbee_device_water_leak",
       "Water leak detected (1 = leak, 0 = dry)",
     );
-
-    // Power monitoring
     this.powerGauge = this.makeGauge("zigbee_device_power", "Instantaneous power draw in watts");
     this.energyGauge = this.makeGauge(
       "zigbee_device_energy",
@@ -212,28 +165,20 @@ export class PrometheusMetricsService implements ServicePlugin {
       "zigbee_device_power_outage_count",
       "Power outage count",
     );
-
-    // Battery
     this.batteryGauge = this.makeGauge("zigbee_device_battery", "Battery level percentage");
     this.batteryLowGauge = this.makeGauge(
       "zigbee_device_battery_low",
       "Battery low warning (1 = low)",
     );
-
-    // Device internal
     this.internalTemperatureGauge = this.makeGauge(
       "zigbee_device_internal_temperature",
       "Device internal temperature in °C",
     );
     this.deviceAgeGauge = this.makeGauge("zigbee_device_device_age", "Device uptime in minutes");
-
-    // Network
     this.linkqualityGauge = this.makeGauge(
       "zigbee_device_linkquality",
       "Zigbee link quality (LQI)",
     );
-
-    // Air purifier
     this.fanStateGauge = this.makeGauge("zigbee_device_fan_state", "Fan state (1 = ON, 0 = OFF)");
     this.fanSpeedGauge = this.makeGauge("zigbee_device_fan_speed", "Fan speed level");
     this.filterAgeGauge = this.makeGauge("zigbee_device_filter_age", "Filter age in minutes");
@@ -246,11 +191,8 @@ export class PrometheusMetricsService implements ServicePlugin {
       "zigbee_device_led_enable",
       "LED enable state (1 = enabled)",
     );
-
-    // Misc counters
     this.triggerCountGauge = this.makeGauge("zigbee_device_trigger_count", "Device trigger count");
 
-    // Batch list for deregister — all single-label gauges
     this.allSingleLabelGauges = [
       this.stateGauge,
       this.brightnessGauge,
@@ -294,8 +236,7 @@ export class PrometheusMetricsService implements ServicePlugin {
       this.triggerCountGauge,
     ];
 
-    // Labelled by automation name only — cardinality is bounded by the number of
-    // registered automations, and no label derives from a payload or state value.
+    // Label by automation name only (bounded cardinality; never payload/state values).
     this.automationExecutionsCounter = new Counter({
       name: "automation_executions_total",
       help: "Total number of automation executions",
@@ -309,8 +250,6 @@ export class PrometheusMetricsService implements ServicePlugin {
       registers: [this.register],
     });
   }
-
-  // ── Lifecycle ────────────────────────────────────────────────────────────
 
   async onStart(ctx: CoreContext): Promise<void> {
     // Wired unconditionally — the counters do not depend on the device registry.
@@ -331,13 +270,11 @@ export class PrometheusMetricsService implements ServicePlugin {
       return;
     }
 
-    // Register device-add / device-remove listeners.
     this.onDeviceAddedCb = (device) => this.handleDeviceAdded(device);
     this.onDeviceRemovedCb = (device) => this.handleDeviceRemoved(device);
     this.deviceRegistry.onDeviceAdded(this.onDeviceAddedCb);
     this.deviceRegistry.onDeviceRemoved(this.onDeviceRemovedCb);
 
-    // Process devices already present at startup.
     for (const device of this.deviceRegistry.getDevices()) {
       this.handleDeviceAdded(device);
     }
@@ -363,20 +300,16 @@ export class PrometheusMetricsService implements ServicePlugin {
       }
     }
 
-    // Unsubscribe all per-device state handlers.
     for (const [friendlyName, handler] of this.stateHandlers) {
       this.deviceRegistry?.offDeviceStateChange(friendlyName, handler);
     }
     this.stateHandlers.clear();
 
-    // Remove all device-level gauge entries.
     this.deregisterAllDevices();
 
     this.register.clear();
     this.logger.info("Prometheus metrics service stopped");
   }
-
-  // ── Routes ───────────────────────────────────────────────────────────────
 
   registerRoutes(app: Hono): void {
     app.get("/metrics", async (c) => {
@@ -385,12 +318,9 @@ export class PrometheusMetricsService implements ServicePlugin {
     });
   }
 
-  // ── Device tracking ──────────────────────────────────────────────────────
-
   private handleDeviceAdded(device: ZigbeeDevice): void {
     const name = device.friendly_name;
 
-    // Set info gauge (constant 1 with device metadata labels).
     const infoLabels: InfoLabels = {
       device: name,
       model: device.definition?.model ?? "",
@@ -402,14 +332,13 @@ export class PrometheusMetricsService implements ServicePlugin {
     this.deviceInfoGauge.set(infoLabels, 1);
     this.deviceInfoLabels.set(name, infoLabels);
 
-    // Subscribe to state changes for this device.
     const handler: DeviceStateChangeHandler = (_state, _prev) => {
       this.handleDeviceState(name, _state);
     };
     this.stateHandlers.set(name, handler);
     this.deviceRegistry?.onDeviceStateChange(name, handler);
 
-    // Populate state from any already-known data.
+    // Seed from state already known before this device subscription existed.
     const existingState = this.deviceRegistry?.getDeviceState(name);
     if (existingState) {
       this.handleDeviceState(name, existingState);
@@ -419,28 +348,22 @@ export class PrometheusMetricsService implements ServicePlugin {
   private handleDeviceRemoved(device: ZigbeeDevice): void {
     const name = device.friendly_name;
 
-    // Unsubscribe state handler.
     const handler = this.stateHandlers.get(name);
     if (handler) {
       this.deviceRegistry?.offDeviceStateChange(name, handler);
       this.stateHandlers.delete(name);
     }
 
-    // Remove all gauge entries for this device.
     this.deregisterDevice(name);
   }
 
   private handleDeviceState(friendlyName: string, state: Record<string, unknown>): void {
     const labels = { device: friendlyName };
 
-    // Lighting — state
     this.setBoolFrom(state, labels, "state", this.stateGauge, "ON");
-
-    // Lighting — numeric
     this.setNumeric(state, labels, "brightness", this.brightnessGauge);
     this.setNumeric(state, labels, "color_temp", this.colorTempGauge);
 
-    // Lighting — colour (nested object)
     if ("color" in state && typeof state.color === "object" && state.color !== null) {
       const c = state.color as Record<string, unknown>;
       this.setNumeric(c, labels, "hue", this.colorHueGauge);
@@ -452,52 +375,41 @@ export class PrometheusMetricsService implements ServicePlugin {
       this.setNumeric(c, labels, "b", this.colorBGauge);
     }
 
-    // Climate / environment — numeric
     this.setNumeric(state, labels, "temperature", this.temperatureGauge);
     this.setNumeric(state, labels, "humidity", this.humidityGauge);
     this.setNumeric(state, labels, "pressure", this.pressureGauge);
-    // Both key variants map to the same gauge
     this.setNumeric(state, labels, "illuminance", this.illuminanceGauge);
     this.setNumeric(state, labels, "illuminance_lux", this.illuminanceGauge);
     this.setNumeric(state, labels, "pm25", this.pm25Gauge);
     this.setNumeric(state, labels, "voc_index", this.vocIndexGauge);
 
-    // Climate / environment — enum
     if ("air_quality" in state) {
       this.airQualityGauge.set(labels, airQualityOrdinal(state.air_quality));
     }
 
-    // Occupancy / contact — booleans / strings
     this.setBoolFrom(state, labels, "occupancy", this.occupancyGauge);
     this.setBoolFrom(state, labels, "contact", this.contactGauge);
 
-    // Presence
     this.setBoolFrom(state, labels, "presence", this.presenceGauge);
     this.setNumeric(state, labels, "target_distance", this.targetDistanceGauge);
     this.setBoolFrom(state, labels, "pir_detection", this.pirDetectionGauge);
 
-    // Water leak
     this.setBoolFrom(state, labels, "water_leak", this.waterLeakGauge);
 
-    // Power monitoring — numeric
     this.setNumeric(state, labels, "power", this.powerGauge);
     this.setNumeric(state, labels, "energy", this.energyGauge);
     this.setNumeric(state, labels, "voltage", this.voltageGauge);
     this.setNumeric(state, labels, "current", this.currentGauge);
     this.setNumeric(state, labels, "power_outage_count", this.powerOutageCountGauge);
 
-    // Battery
     this.setNumeric(state, labels, "battery", this.batteryGauge);
     this.setBoolFrom(state, labels, "battery_low", this.batteryLowGauge);
 
-    // Device internal
     this.setNumeric(state, labels, "device_temperature", this.internalTemperatureGauge);
     this.setNumeric(state, labels, "device_age", this.deviceAgeGauge);
 
-    // Network
     this.setNumeric(state, labels, "linkquality", this.linkqualityGauge);
 
-    // Air purifier
     this.setBoolFrom(state, labels, "fan_state", this.fanStateGauge, "ON");
     this.setNumeric(state, labels, "fan_speed", this.fanSpeedGauge);
     this.setNumeric(state, labels, "filter_age", this.filterAgeGauge);
@@ -505,11 +417,8 @@ export class PrometheusMetricsService implements ServicePlugin {
     this.setBoolFrom(state, labels, "child_lock", this.childLockGauge, "LOCK");
     this.setBoolFrom(state, labels, "led_enable", this.ledEnableGauge);
 
-    // Misc counters
     this.setNumeric(state, labels, "trigger_count", this.triggerCountGauge);
   }
-
-  // ── Helpers ──────────────────────────────────────────────────────────────
 
   private makeGauge(
     name: string,
@@ -573,8 +482,6 @@ export class PrometheusMetricsService implements ServicePlugin {
     this.deviceInfoLabels.clear();
   }
 }
-
-// ── Air quality ordinal ────────────────────────────────────────────────────
 
 const AIR_QUALITY_RANK: Record<string, number> = {
   excellent: 6,

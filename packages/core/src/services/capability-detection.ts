@@ -1,20 +1,19 @@
 /**
- * HomeKit capability detection, expressed purely in terms of the source-neutral
- * capability vocabulary (`packages/shared/src/capabilities.ts`); no dependency on
- * any specific device source's shape.
+ * HomeKit capability detection expressed in the source-neutral capability vocabulary
+ * (`packages/shared/src/capabilities.ts`), with no source-specific shape dependency.
  */
 import type { Capability } from "@ts-ha/shared";
 
 export interface DeviceCapabilities {
-  /** Device has a controllable on/off state and brightness → Lightbulb */
+  /** Controllable on/off state and brightness → Lightbulb */
   isLight: boolean;
   hasBrightness: boolean;
   hasColorTemp: boolean;
-  /** Device exposes CIE xy color (reported as color.x / color.y) */
+  /** Exposes CIE xy color (`color.x` / `color.y`) */
   hasColorXY: boolean;
-  /** Device exposes hue/saturation color (reported as color.hue / color.saturation) */
+  /** Exposes hue/saturation color (`color.hue` / `color.saturation`) */
   hasColorHS: boolean;
-  /** Device is a switch or outlet (on/off only, no brightness) */
+  /** Switch or outlet (on/off only, no brightness) */
   isSwitch: boolean;
   hasOccupancy: boolean;
   hasContact: boolean;
@@ -22,13 +21,13 @@ export interface DeviceCapabilities {
   hasTemperature: boolean;
   hasHumidity: boolean;
   hasBattery: boolean;
-  /** Device exposes a writable numeric position (0-100), e.g. a cover/blind. */
+  /** Writable numeric position (0-100), e.g. a cover/blind */
   hasPosition: boolean;
 }
 
 /**
- * Detects HomeKit-relevant capabilities from a device's capability schema,
- * expressed in the source-neutral vocabulary.
+ * Detect HomeKit-relevant capabilities from a device capability schema, expressed
+ * in the source-neutral vocabulary.
  */
 export function detectCapabilities(capabilities: Capability[]): DeviceCapabilities {
   const caps: DeviceCapabilities = {
@@ -66,7 +65,6 @@ export function detectCapabilities(capabilities: Capability[]): DeviceCapabiliti
         break;
       }
       default: {
-        // Scalar/binary capabilities at the top level
         const key = capability.property ?? capability.name;
         switch (key) {
           case "occupancy":

@@ -1,4 +1,5 @@
 import { describe, expect, it, mock } from "bun:test";
+import { readFileSync } from "node:fs";
 import pino, { type Logger } from "pino";
 import type { CoreContext, ServicePlugin } from "../src/services/service-plugin.js";
 import { ServiceRegistry } from "../src/services/service-registry.js";
@@ -288,6 +289,64 @@ describe("ServiceRegistry", () => {
       await registry.notifyEngineReady(makeCoreContext());
 
       expect(secondNotified).toBe(true);
+    });
+  });
+
+  describe("source comments", () => {
+    const files = [
+      "../src/services/prometheus-metrics-service.ts",
+      "../src/services/capability-detection.ts",
+      "../src/services/service-plugin.ts",
+      "../src/services/service-registry.ts",
+    ] as const;
+
+    function source(relativePath: string): string {
+      return readFileSync(new URL(relativePath, import.meta.url), "utf8");
+    }
+
+    it("Comment Cleanup Scope: removes banners and keeps comments compact", () => {
+      for (const file of files) {
+        const content = source(file);
+        expect(content).not.toMatch(/\/\/\s*[-─=]{3,}/);
+        let blockLength = 0;
+        let inlineRun = 0;
+        for (const [index, line] of content.split("\n").entries()) {
+          const trimmed = line.trim();
+          const isComment =
+            trimmed.startsWith("//") ||
+            trimmed.startsWith("/*") ||
+            trimmed.startsWith("*") ||
+            trimmed.startsWith("*/");
+          if (!isComment) {
+            blockLength = 0;
+            inlineRun = 0;
+            continue;
+          }
+          blockLength += 1;
+          if (trimmed.startsWith("//")) {
+            inlineRun += 1;
+            expect(inlineRun, `${file}:${index + 1} inline comment run`).toBeLessThanOrEqual(1);
+          } else {
+            inlineRun = 0;
+          }
+          expect(blockLength, `${file}:${index + 1} comment block`).toBeLessThanOrEqual(4);
+        }
+      }
+    });
+
+    it("Preserved Invariants and Markers: keeps ordering invariants, lifecycle and @throws", () => {
+      const registry = source(files[3]);
+      expect(registry).toContain("insertion order");
+      expect(registry).toContain("reverse (LIFO)");
+      expect(registry).toContain("prompt-return");
+      expect(registry).toMatch(/@throws \{Error\}/);
+
+      const plugin = source(files[2]);
+      expect(plugin).toContain("prompt-return");
+      expect(plugin).toContain("deviceSourcesStarted");
+
+      const metrics = source(files[0]);
+      expect(metrics).toContain("bounded cardinality");
     });
   });
 });
