@@ -215,8 +215,11 @@ interface HomekitInternals {
   catalogSource: unknown;
   sources: unknown[];
   publishTarget: { username: string; port: number } | null;
+  publishTask: Promise<void> | null;
+  published: boolean;
   readyTimer: ReturnType<typeof setTimeout> | null;
   deviceSourcesStarted: Promise<void> | null;
+  stopping: boolean;
 }
 
 /** Poll `condition` until it holds, failing the test after `timeoutMs`. */
@@ -234,17 +237,107 @@ function sleep(ms: number): Promise<void> {
 }
 
 /** A pino logger that collects parsed records, so tests can assert on log content. */
-function makeCapturingLogger(): { logger: Logger; records: Record<string, unknown>[] } {
+function makeCapturingLogger(onRecord?: (record: Record<string, unknown>) => void): {
+  logger: Logger;
+  records: Record<string, unknown>[];
+} {
   const records: Record<string, unknown>[] = [];
   const capturing = pino(
     { level: "debug" },
     {
       write(line: string) {
-        records.push(JSON.parse(line) as Record<string, unknown>);
+        const record = JSON.parse(line) as Record<string, unknown>;
+        records.push(record);
+        onRecord?.(record);
       },
     },
   );
   return { logger: capturing, records };
+}
+
+/**
+ * Run `HomekitService.onStart()` in an isolated child process with probe mocks
+ * and return the order in which the crypto polyfill and `hap-nodejs` load.
+ */
+function probeHapImportOrder(persistPath: string): string[] {
+  const homekitServicePath = resolve(import.meta.dir, "../src/services/homekit-service.js");
+  const aggregatePath = resolve(import.meta.dir, "../src/device-sources/aggregate.js");
+  const polyfillPath = resolve(import.meta.dir, "../src/services/homekit-crypto-polyfill.js");
+  const catalogSourcePath = resolve(
+    import.meta.dir,
+    "../src/services/homekit-sources/device-catalog-source.js",
+  );
+  const script = `
+import { mock } from "bun:test";
+
+const order = [];
+
+mock.module(${JSON.stringify(polyfillPath)}, () => {
+  order.push("crypto-polyfill");
+  return {};
+});
+
+mock.module("hap-nodejs", () => {
+  order.push("hap-nodejs");
+  return {
+    Bridge: class {
+      addBridgedAccessory() {}
+      removeBridgedAccessory() {}
+      disableUnusedIDPurge() {}
+      async unpublish() {}
+    },
+    HAPStorage: { setCustomStoragePath() {} },
+    uuid: { generate: (seed) => "uuid-" + seed },
+    Accessory: class {},
+    Service: {},
+    Characteristic: {},
+    Categories: { LIGHTBULB: 5, BRIDGE: 2, SENSOR: 10, SWITCH: 8, OTHER: 1 },
+  };
+});
+
+mock.module(${JSON.stringify(catalogSourcePath)}, () => ({
+  DeviceCatalogSource: class {
+    name = "device-catalog";
+    async start() {}
+    async stop() {}
+  },
+}));
+
+const { HomekitService } = await import(${JSON.stringify(homekitServicePath)});
+const { AggregateDeviceSource } = await import(${JSON.stringify(aggregatePath)});
+
+const logger = {
+  trace: () => {},
+  debug: () => {},
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+  fatal: () => {},
+};
+const visibility = { isHidden: () => false };
+const devices = new AggregateDeviceSource([], visibility, logger);
+const svc = new HomekitService(
+  logger,
+  devices,
+  { pinCode: "031-45-154", persistPath: ${JSON.stringify(persistPath)}, readyTimeoutMs: 1000 },
+  visibility,
+);
+await svc.onStart({});
+await svc.onStop();
+console.log(JSON.stringify(order));
+`;
+  const result = Bun.spawnSync({
+    cmd: [process.execPath, "--conditions=development", "--eval", script],
+    cwd: resolve(import.meta.dir, ".."),
+    env: { ...process.env },
+  });
+  const stdout = new TextDecoder().decode(result.stdout);
+  const stderr = new TextDecoder().decode(result.stderr);
+  if (result.exitCode !== 0) {
+    throw new Error(`import-order probe failed: ${stderr || stdout}`);
+  }
+  const lastLine = stdout.trim().split("\n").at(-1) ?? "";
+  return JSON.parse(lastLine) as string[];
 }
 
 /** A minimal in-memory fake DeviceSource, mirroring the aggregate test's helper. */
@@ -446,9 +539,36 @@ describe("HomekitService (source host)", () => {
     const devices = new AggregateDeviceSource([shelly], makeVisibility(), logger);
     await devices.start();
 
-    const capturing = makeCapturingLogger();
+    // Shared mocks hide dynamic-import order once hap-nodejs is cached, so probe
+    // the polyfill-before-hap-nodejs ordering in an isolated child process.
+    expect(probeHapImportOrder(persistPath)).toEqual(["crypto-polyfill", "hap-nodejs"]);
+
+    let observedInternals: HomekitInternals | null = null;
+    let readyTimerAtPrepared: unknown = null;
+    const capturing = makeCapturingLogger((record) => {
+      if (
+        record.msg ===
+        "HomeKit bridge prepared — publication deferred until the device surface is ready"
+      ) {
+        readyTimerAtPrepared = observedInternals?.readyTimer ?? null;
+      }
+    });
     const svc = makeService(devices, { readyTimeoutMs: 1000 }, capturing.logger);
+    const internals = svc as unknown as HomekitInternals;
+    observedInternals = internals;
+
+    // Stale run state must be reset at startup, before the first await completes.
+    internals.stopping = true;
+    internals.published = true;
+    internals.publishTask = Promise.resolve();
     await svc.onStart(ctx);
+
+    expect(internals.stopping).toBe(false);
+    expect(internals.published).toBe(false);
+    expect(internals.publishTask).toBeNull();
+    // The fallback timer is armed before the prepared log is emitted.
+    expect(readyTimerAtPrepared).not.toBeNull();
+    expect(internals.readyTimer).not.toBeNull();
 
     const diagnosticsIndex = capturing.records.findIndex(
       (record) => record.msg === "HomeKit HAP storage inspected at startup",
