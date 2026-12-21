@@ -16,7 +16,7 @@ import { INTERNAL_STATE_PREFIX, type StateManager } from "./state/state-manager.
 
 export type { WallProfile, WallProfileConfig, WallWidget } from "@ts-ha/shared";
 
-/** Reserved-namespace prefix under which each wall profile is stored, keyed by name. */
+/** Reserved-namespace prefix for wall profiles keyed by name; not publicly writable. */
 export const WALL_PREFIX = `${INTERNAL_STATE_PREFIX}wall:`;
 
 /** Returns the reserved state key storing the profile named `name`. */
@@ -24,16 +24,10 @@ export function wallKey(name: string): string {
   return `${WALL_PREFIX}${name}`;
 }
 
-/**
- * The widget type a retired version-1 `device` widget migrates to: the typed
- * `entity` card, which binds the same device without needing capabilities.
- */
+/** Widget type a retired v1 `device` widget migrates to. */
 const MIGRATED_DEVICE_WIDGET_TYPE = "entity" as const;
 
-/**
- * Migrate one stored version-1 widget to its version-2 form, preserving its id,
- * placement, and zone label. A version-1 `device` widget becomes the typed fallback.
- */
+/** Migrate one v1 widget, preserving id, placement, and zone; `device` becomes an entity. */
 function migrateV1Widget(widget: WallV1Widget): WallWidget {
   const placement = {
     id: widget.id,
@@ -48,8 +42,7 @@ function migrateV1Widget(widget: WallV1Widget): WallWidget {
     return { ...placement, type: widget.type, config: widget.config };
   }
 
-  // Re-bind the device on the typed fallback. The optional `title` is not carried:
-  // the version-2 typed config has no title field.
+  // Optional v1 title is dropped: the v2 typed config has no title field.
   return {
     ...placement,
     type: MIGRATED_DEVICE_WIDGET_TYPE,
@@ -71,10 +64,7 @@ function migrateOrientations(
   return migrated;
 }
 
-/**
- * Migrate a stored version-1 profile to the current version, preserving every
- * widget's placement, size, and zone label.
- */
+/** Migrate a stored v1 profile to the current version, preserving widget placement. */
 function migrateV1Profile(profile: WallV1Profile): WallProfile {
   const { config } = profile;
   const orientations = config.orientations ? migrateOrientations(config.orientations) : undefined;
@@ -107,20 +97,14 @@ export type UpdateWallResult =
 
 export type DeleteWallResult = "ok" | "not_found";
 
-/**
- * Named wall profiles for the full-bleed wall surface. A profile is addressed by
- * its name and validated against `wallProfileSchema` on every write.
- */
+/** Named wall profiles; every write is validated against `wallProfileSchema`. */
 export class WallManager {
   constructor(
     private readonly stateManager: StateManager,
     private readonly logger: Logger,
   ) {}
 
-  /**
-   * Create a profile with the given name and widget composition; returns a
-   * `duplicate_name` or `invalid_config` status, writing nothing in either case.
-   */
+  /** Create a profile; `duplicate_name` or `invalid_config` writes nothing. */
   createWall(name: string, config: WallProfileConfig): CreateWallResult {
     if (this.getWall(name)) {
       return { status: "duplicate_name", message: `A wall named "${name}" already exists` };
@@ -135,10 +119,7 @@ export class WallManager {
     return { status: "ok", wall: parsed.data };
   }
 
-  /**
-   * Every wall profile, in insertion order, each surfaced at the current version;
-   * an unreadable stored profile is reported and skipped.
-   */
+  /** All profiles in insertion order; invalid stored profiles are logged and skipped. */
   listWalls(): WallProfile[] {
     const walls: WallProfile[] = [];
     for (const key of this.stateManager.keysInternal(WALL_PREFIX)) {
@@ -154,9 +135,8 @@ export class WallManager {
   }
 
   /**
-   * Update a profile's config and/or rename it; an omitted field keeps its value.
-   * Returns `not_found`, `duplicate_name`, or `invalid_config` (nothing is written
-   * for the latter two).
+   * Update config and/or rename; returns `not_found`, `duplicate_name`, or `invalid_config`,
+   * writing nothing on duplicate or invalid input.
    */
   updateWall(name: string, input: { name?: string; config?: WallProfileConfig }): UpdateWallResult {
     const existing = this.getWall(name);
@@ -185,7 +165,7 @@ export class WallManager {
     return { status: "ok", wall: parsed.data };
   }
 
-  /** Delete a profile. Deleting an unknown profile is reported, not thrown. */
+  /** Delete a profile; an unknown profile returns `not_found`. */
   deleteWall(name: string): DeleteWallResult {
     if (!this.getWall(name)) return "not_found";
     this.stateManager.deleteInternal(wallKey(name));
@@ -194,9 +174,8 @@ export class WallManager {
   }
 
   /**
-   * Read the profile stored under `name`, surfaced at the current version; a stored
-   * version-1 profile is migrated in memory and not written back. A value neither
-   * schema accepts is reported and treated as unknown, left in the store.
+   * Load a profile at the current version; v1 is migrated in memory and not written back,
+   * while invalid stored profiles are logged, skipped, and left in the store.
    */
   private loadWall(name: string): WallProfile | null {
     const raw = this.stateManager.get<unknown>(wallKey(name));
@@ -210,9 +189,7 @@ export class WallManager {
 
     const version = storedProfileVersion(raw);
 
-    // Report the issues from the schema matching the stored version, so a corrupt
-    // current-version profile is not mislabelled with the migration schema's
-    // complaints (e.g. a bogus `version: expected 1`).
+    // Report issues from the schema matching the stored version, not the migration schema.
     const error = version === WALL_PROFILE_VERSION ? current.error : legacy.error;
     this.logger.error(
       { name, version, issues: this.describeIssues(error) },

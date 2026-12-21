@@ -2,8 +2,8 @@ import type { Logger } from "pino";
 import { INTERNAL_STATE_PREFIX, type StateManager } from "./state/state-manager.js";
 
 /**
- * Reserved-namespace prefix under which each device's hidden flag is stored,
- * keyed by the device's qualified identifier.
+ * Reserved-namespace prefix for hidden flags keyed by qualified id; not publicly
+ * writable — writes go through `setInternal`/`deleteInternal`.
  */
 export const HIDDEN_PREFIX = `${INTERNAL_STATE_PREFIX}hidden:`;
 
@@ -21,8 +21,8 @@ export interface VisibilityChange {
 export type VisibilityChangeListener = (change: VisibilityChange) => void;
 
 /**
- * A persisted, per-device hidden flag; absence of `hiddenKey(qualifiedId)` means
- * visible. Takes only `StateManager`, so an unknown id can be hidden.
+ * Persisted per-device hidden flag; absence means visible. Takes only `StateManager`,
+ * so an unknown id can be hidden.
  */
 export class DeviceVisibility {
   private readonly listeners: Set<VisibilityChangeListener> = new Set();
@@ -32,14 +32,14 @@ export class DeviceVisibility {
     private readonly logger: Logger,
   ) {}
 
-  /** Mark a device hidden. Idempotent — hiding an already-hidden device changes nothing and fires no event. */
+  /** Mark a device hidden; idempotent — notifies only when it changed. */
   hide(qualifiedId: string): void {
     const wasHidden = this.isHidden(qualifiedId);
     this.stateManager.setInternal(hiddenKey(qualifiedId), true);
     if (!wasHidden) this.notify(qualifiedId, true);
   }
 
-  /** Mark a device visible. Idempotent — unhiding a visible device changes nothing and fires no event. */
+  /** Mark a device visible; idempotent — notifies only when it changed. */
   unhide(qualifiedId: string): void {
     const wasHidden = this.isHidden(qualifiedId);
     this.stateManager.deleteInternal(hiddenKey(qualifiedId));
@@ -59,9 +59,8 @@ export class DeviceVisibility {
   }
 
   /**
-   * Register a listener fired whenever a device's hidden flag changes.
-   * Each listener is isolated with its own try/catch — a throwing listener
-   * does not prevent the others from being notified.
+   * Register a listener fired on flag changes; throwing listeners are isolated
+   * so the others still run.
    */
   onChange(listener: VisibilityChangeListener): void {
     this.listeners.add(listener);

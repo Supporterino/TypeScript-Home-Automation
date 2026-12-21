@@ -12,10 +12,7 @@ import type { ServiceRegistry } from "./services/service-registry.js";
 import type { StateManager } from "./state/state-manager.js";
 import type { DeviceRegistry } from "./zigbee/device-registry.js";
 
-/**
- * Trigger types for automations: `mqtt`, `cron`, `state`, `webhook`, `device_state`,
- * `device_joined`, and `device_left` (the device_* types require `DEVICE_REGISTRY_ENABLED`).
- */
+/** Trigger types for automations; the `device_*` types require `DEVICE_REGISTRY_ENABLED`. */
 export type Trigger =
   | {
       type: "mqtt";
@@ -58,10 +55,7 @@ export type Trigger =
       friendlyName?: string;
     };
 
-/**
- * Dependencies injected into every automation by the `AutomationManager`, passed as a
- * single context object to `_inject()`.
- */
+/** Dependencies injected into every automation by the `AutomationManager` via `_inject()`. */
 export interface AutomationContext {
   mqtt: MqttService;
   http: HttpClient;
@@ -74,10 +68,7 @@ export interface AutomationContext {
   services: ServiceRegistry;
 }
 
-/**
- * Abstract base class for all automations. Subclasses implement `name`, `triggers`, and
- * `execute`, and may override `onStart`/`onStop`.
- */
+/** Abstract base class for automations; subclasses implement `name`, `triggers`, and `execute`. */
 export abstract class Automation {
   /** Unique name identifying this automation. Used in logs and job IDs. */
   abstract readonly name: string;
@@ -85,10 +76,7 @@ export abstract class Automation {
   /** The trigger(s) that cause this automation to execute. */
   abstract readonly triggers: Trigger[];
 
-  /**
-   * Declare services that must be registered when this automation starts; the
-   * `AutomationManager` validates them and throws if any is missing. Use `as const`.
-   */
+  /** Services that must be registered at start (manager throws if missing); use `as const`. */
   readonly requiredServices?: readonly string[];
 
   protected mqtt!: MqttService;
@@ -99,9 +87,7 @@ export abstract class Automation {
   private deviceRegistryService: DeviceRegistry | null = null;
   private servicesRegistry!: ServiceRegistry;
 
-  /**
-   * Called by the `AutomationManager` to inject dependencies; do not call this yourself.
-   */
+  /** Called by the `AutomationManager` to inject dependencies; do not call this yourself. */
   _inject(context: AutomationContext): void {
     this.mqtt = context.mqtt;
     this.http = context.http;
@@ -117,18 +103,12 @@ export abstract class Automation {
     return this.servicesRegistry;
   }
 
-  /**
-   * Retrieve a service declared in `requiredServices`; the `AutomationManager` already
-   * validated it, so it never returns `null`.
-   */
+  /** Retrieve a service declared in `requiredServices`; the manager already validated it. */
   protected require<T>(key: string): T {
     return this.servicesRegistry.getOrThrow<T>(key);
   }
 
-  /**
-   * Send a push notification; logs a warning and no-ops when no notification service is
-   * configured.
-   */
+  /** Send a push notification; warns and no-ops when none is configured. */
   protected async notify(options: NotificationOptions): Promise<void> {
     const svc = this.servicesRegistry.get<NotificationService>("notifications");
     if (!svc) {
@@ -139,8 +119,8 @@ export abstract class Automation {
   }
 
   /**
-   * The Zigbee2MQTT device registry, or `null` if disabled
-   * (`DEVICE_REGISTRY_ENABLED=false`); always null-check before use.
+   * The Zigbee2MQTT device registry, or `null` when `DEVICE_REGISTRY_ENABLED=false`;
+   * always null-check before use.
    */
   protected get deviceRegistry(): DeviceRegistry | null {
     return this.deviceRegistryService;

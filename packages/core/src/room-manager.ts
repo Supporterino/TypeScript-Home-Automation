@@ -8,14 +8,14 @@ import { INTERNAL_STATE_PREFIX, type StateManager } from "./state/state-manager.
 export type { Room, RoomMember, RoomWithMembers } from "@ts-ha/shared";
 
 /**
- * Reserved-namespace prefix under which each room definition is stored, keyed by
- * the room's stable identifier.
+ * Reserved-namespace prefix for room definitions keyed by room id; not publicly
+ * writable — writes go through `setInternal`/`deleteInternal`.
  */
 export const ROOM_PREFIX = `${INTERNAL_STATE_PREFIX}room:`;
 
 /**
- * Reserved-namespace prefix under which each device's room assignment is stored,
- * keyed by the device's qualified identifier; the value is the assigned room's id.
+ * Reserved-namespace prefix for device room assignments keyed by qualified id;
+ * the value is the room id, not publicly writable.
  */
 export const ROOM_ASSIGNMENT_PREFIX = `${INTERNAL_STATE_PREFIX}room-assignment:`;
 
@@ -43,8 +43,8 @@ export type DeleteRoomResult = "ok" | "not_found";
 export type AssignDeviceResult = "ok" | "room_not_found";
 
 /**
- * User-defined rooms that group devices across every device source; definitions and
- * assignments live in the reserved internal state namespace, unreachable publicly.
+ * User-defined rooms grouping devices across sources; definitions and assignments live
+ * in the reserved internal namespace, not publicly writable.
  */
 export class RoomManager {
   constructor(
@@ -53,10 +53,7 @@ export class RoomManager {
     private readonly logger: Logger,
   ) {}
 
-  /**
-   * Create a room with the given display name; returns a `duplicate_name` status if the
-   * name already exists.
-   */
+  /** Create a room; returns `duplicate_name` if the name exists. */
   createRoom(name: string): CreateRoomResult {
     if (this.findByName(name, null)) {
       return { status: "duplicate_name", message: `A room named "${name}" already exists` };
@@ -67,10 +64,7 @@ export class RoomManager {
     return { status: "ok", room };
   }
 
-  /**
-   * Rename a room, preserving its membership; returns a `not_found` or
-   * `duplicate_name` status.
-   */
+  /** Rename a room, preserving members; returns `not_found` or `duplicate_name`. */
   renameRoom(id: string, name: string): RenameRoomResult {
     const existing = this.getRoom(id);
     if (!existing) return { status: "not_found" };
@@ -83,7 +77,7 @@ export class RoomManager {
     return { status: "ok", room };
   }
 
-  /** Delete a room; its members become unassigned. */
+  /** Delete a room, clearing all member assignments pointing at it. */
   deleteRoom(id: string): DeleteRoomResult {
     if (!this.getRoom(id)) return "not_found";
     this.stateManager.deleteInternal(roomKey(id));
@@ -97,7 +91,7 @@ export class RoomManager {
   }
 
   /**
-   * Assign a device (by qualified identifier) to a room as a single atomic write;
+   * Assign a device to a room as one atomic `setInternal` write;
    * assigning to its current room is idempotent.
    */
   assignDevice(qualifiedId: string, roomId: string): AssignDeviceResult {
@@ -111,7 +105,7 @@ export class RoomManager {
     this.stateManager.deleteInternal(roomAssignmentKey(qualifiedId));
   }
 
-  /** The room a device belongs to, or `null` if it is unassigned or its room no longer exists. */
+  /** The room a device belongs to, or `null` if unassigned or its room was deleted. */
   getRoomForDevice(qualifiedId: string): Room | null {
     const roomId = this.stateManager.get<string>(roomAssignmentKey(qualifiedId));
     if (!roomId) return null;
@@ -139,10 +133,7 @@ export class RoomManager {
     return this.stateManager.get<Room>(roomKey(id)) ?? null;
   }
 
-  /**
-   * Every present device that belongs to no room. Absent devices with no
-   * assignment cannot be enumerated here at all.
-   */
+  /** Present unassigned devices; unassigned absent devices cannot be listed. */
   getUnassignedDevices(): DeviceDescriptor[] {
     const assigned = new Set(this.allAssignments().map(([qualifiedId]) => qualifiedId));
     return this.devices.list().filter((device) => !assigned.has(device.qualifiedId));

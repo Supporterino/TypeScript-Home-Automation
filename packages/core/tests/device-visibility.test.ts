@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, mock } from "bun:test";
 import pino from "pino";
 import { DeviceVisibility, HIDDEN_PREFIX, hiddenKey } from "../src/device-visibility.js";
-import { StateManager } from "../src/state/state-manager.js";
+import { INTERNAL_STATE_PREFIX, StateManager } from "../src/state/state-manager.js";
 
 const logger = pino({ level: "silent" });
 
@@ -84,6 +84,16 @@ describe("DeviceVisibility", () => {
 
     it("returns an empty list when nothing is hidden", () => {
       expect(visibility.listHidden()).toEqual([]);
+    });
+  });
+
+  describe("reserved namespace", () => {
+    it("stores hidden flags in the reserved namespace, outside the public state view", () => {
+      visibility.hide("zigbee:0xaaa");
+
+      expect(hiddenKey("zigbee:0xaaa").startsWith(INTERNAL_STATE_PREFIX)).toBe(true);
+      expect(() => stateManager.set(hiddenKey("zigbee:0xaaa"), false)).toThrow();
+      expect(stateManager.keys()).not.toContain(hiddenKey("zigbee:0xaaa"));
     });
   });
 

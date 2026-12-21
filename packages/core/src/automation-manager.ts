@@ -30,8 +30,8 @@ import type {
 } from "./zigbee/device-registry.js";
 
 /**
- * Reserved-namespace prefix under which each automation's enabled preference is
- * stored, keyed by automation name.
+ * Reserved-namespace prefix for enabled preferences keyed by automation name;
+ * not publicly writable — writes go through `setInternal`/`deleteInternal`.
  */
 export const AUTOMATION_ENABLED_PREFIX = `${INTERNAL_STATE_PREFIX}automation-enabled:`;
 
@@ -40,10 +40,7 @@ export function automationEnabledKey(name: string): string {
   return `${AUTOMATION_ENABLED_PREFIX}${name}`;
 }
 
-/**
- * Derive a device name from an MQTT trigger's topic for relationship reporting,
- * stripping the `zigbee2mqtt/` prefix when present.
- */
+/** Derive a device name from an MQTT trigger topic for relationship reporting. */
 function stripZigbeeMqttPrefix(topic: string): string {
   const prefix = "zigbee2mqtt/";
   return topic.startsWith(prefix) ? topic.slice(prefix.length) : topic;
@@ -70,14 +67,12 @@ export type {
 } from "@ts-ha/shared";
 
 /**
- * A discovered or directly-registered automation and its current lifecycle state.
- * `instance` is `null` while disabled — disabling is a full stop, and `triggers`
- * and `requiredServices` stay cached so the automation remains listable.
+ * A registered automation and its lifecycle state; `instance` is `null` while disabled —
+ * a full stop, with `triggers`/`requiredServices` cached so it stays listable.
  */
 interface AutomationRecord {
   name: string;
-  /** Path to the file this automation was loaded from, or `null` when it was
-   * registered directly (bypassing discovery) and has no source file. */
+  /** Source file path, or `null` when registered directly without discovery. */
   filePath: string | null;
   /** Constructor used to build a fresh instance on `start()`. */
   ctor: new () => Automation;
@@ -89,19 +84,13 @@ interface AutomationRecord {
   requiredServices: readonly string[];
 }
 
-/**
- * Discovers, registers, and manages the lifecycle of all automations: scans the
- * automations directory, imports each file, and wires the declared triggers.
- */
+/** Discovers, registers, and manages the lifecycle of automations and their triggers. */
 export class AutomationManager {
   private records: AutomationRecord[] = [];
-  /** Per-automation cleanup closures, run in registration order on teardown. */
+  /** Per-automation cleanup closures; run in registration order on teardown. */
   private readonly cleanups: Map<Automation, (() => void)[]> = new Map();
 
-  /**
-   * Execution history, observed state writes, and completion broadcasts for every
-   * automation, exposed via {@link getExecutionRecorder}.
-   */
+  /** Execution history, observed writes, and broadcasts, exposed via {@link getExecutionRecorder}. */
   private readonly executionRecorder: ExecutionRecorder;
 
   constructor(
@@ -118,31 +107,23 @@ export class AutomationManager {
   ) {
     this.executionRecorder =
       executionRecorder ?? new ExecutionRecorder(logger.child({ service: "execution-recorder" }));
-    // Attribute state writes made during an automation's execute() to that
-    // automation, leaving StateManager untouched.
+    // Attribute execute() state writes to the automation without changing StateManager.
     wireStateWriteAttribution(this.stateManager, this.executionRecorder);
   }
 
-  /**
-   * The shared execution recorder, wired by the event stream and the Prometheus
-   * execution/failure counters.
-   */
+  /** Shared execution recorder, wired by the event stream and Prometheus counters. */
   getExecutionRecorder(): ExecutionRecorder {
     return this.executionRecorder;
   }
 
-  /**
-   * Run `automation.execute(context)` inside the execution context, recording its
-   * outcome. Shared by every trigger dispatch path and by `triggerAutomation()`.
-   */
+  /** Run `execute()` inside the execution context, recording its outcome. */
   private runExecution(automation: Automation, context: TriggerContext): Promise<void> {
     return this.executionRecorder.run(automation.name, context, () => automation.execute(context));
   }
 
   /**
-   * Discover and register all automations from the given directory. Each file
-   * should default-export a class extending `Automation`; a disabled automation is
-   * registered but has no triggers wired and no `onStart()` invoked.
+   * Discover and register automations from `automationsDir`; disabled ones stay registered
+   * with no triggers wired and no `onStart()` call.
    */
   async discoverAndRegister(automationsDir: string, recursive = false): Promise<void> {
     const absoluteDir = resolve(automationsDir);
@@ -162,8 +143,7 @@ export class AutomationManager {
       this.logger.warn({ dir: absoluteDir }, "No automation files found");
     }
 
-    // Names discovered this scan; an empty set is indistinguishable from an
-    // unreadable directory, so the reap below is skipped when it is empty.
+    // Reap is skipped on an empty scan: it is indistinguishable from an unreadable directory.
     const discoveredNames = new Set<string>();
 
     for (const file of files) {
@@ -226,9 +206,8 @@ export class AutomationManager {
   }
 
   /**
-   * Discard stored enabled preferences naming no discovered automation, logging
-   * each at warning level. Callers must only invoke this when discovery yielded
-   * at least one automation — reaping an empty scan would re-enable everything.
+   * Discard enabled preferences of undiscovered automations (warning each); call only
+   * after a non-empty discovery — an empty scan would re-enable everything.
    */
   private reapStaleEnabledPreferences(discoveredNames: Set<string>): void {
     const keys = this.stateManager.keysInternal(AUTOMATION_ENABLED_PREFIX);
@@ -244,13 +223,9 @@ export class AutomationManager {
     }
   }
 
-  /**
-   * Register a single automation instance: inject dependencies, wire triggers, and
-   * call `onStart`. A currently disabled record of the same name is replaced in place.
-   */
+  /** Register an instance: inject, wire triggers, call `onStart`; replaces a disabled record. */
   async register(automation: Automation, options?: { filePath?: string }): Promise<void> {
-    // Detect duplicate *active* automation names (would cause cron job ID
-    // collisions). A disabled record for the same name is not a duplicate.
+    // Reject duplicate active names (cron job ID collision); a disabled record is not one.
     const existingIdx = this.records.findIndex((r) => r.name === automation.name);
     if (existingIdx !== -1 && this.records[existingIdx].instance) {
       throw new Error(
@@ -261,7 +236,6 @@ export class AutomationManager {
 
     automation._inject(this.buildContext(automation));
 
-    // Validate required services before calling onStart.
     this.validateRequiredServices(automation);
 
     const childLogger = this.logger.child({ automation: automation.name });
@@ -294,10 +268,7 @@ export class AutomationManager {
     childLogger.info("Automation registered");
   }
 
-  /**
-   * Disable an automation by name: deregister every trigger, invoke `onStop()`,
-   * discard the live instance, and persist the disabled preference.
-   */
+  /** Disable an automation: unwire, call `onStop()`, discard instance, persist disabled. */
   async stop(name: string): Promise<"stopped" | "not_found"> {
     const record = this.records.find((r) => r.name === name);
     if (!record) return "not_found";
@@ -310,9 +281,8 @@ export class AutomationManager {
   }
 
   /**
-   * Enable a previously disabled automation by name: re-import its source with a
-   * cache-busting suffix, construct a fresh instance, wire triggers, and invoke
-   * `onStart`. A failed enable unwinds partial triggers and leaves it disabled.
+   * Re-enable a disabled automation, re-importing its source; a failed start unwinds
+   * partial triggers and leaves it disabled.
    */
   async start(name: string): Promise<AutomationStartResult> {
     const record = this.records.find((r) => r.name === name);
@@ -369,10 +339,7 @@ export class AutomationManager {
     return { status: "started" };
   }
 
-  /**
-   * Wire every declared trigger for `automation` and invoke `onStart()`, unwinding any
-   * wired triggers if it throws before rethrowing.
-   */
+  /** Wire all declared triggers and call `onStart()`, unwinding on failure before rethrowing. */
   private async wireAndStart(automation: Automation): Promise<void> {
     const childLogger = this.logger.child({ automation: automation.name });
 
@@ -565,17 +532,13 @@ export class AutomationManager {
     try {
       await automation.onStart();
     } catch (err) {
-      // Release everything just wired, plus anything the partial onStart()
-      // created, before reporting the failure to the caller.
+      // Release everything just wired plus anything partial onStart() created, then rethrow.
       await this.unwireAndStop(automation);
       throw err;
     }
   }
 
-  /**
-   * Deregister every trigger wired for `automation` — MQTT, cron, state, webhook,
-   * and device listeners — then invoke `onStop()` best-effort (errors are swallowed).
-   */
+  /** Deregister all triggers then invoke `onStop()` best-effort (errors swallowed). */
   private async unwireAndStop(automation: Automation): Promise<void> {
     const cleanups = this.cleanups.get(automation) ?? [];
     for (const cleanup of cleanups) {
@@ -590,10 +553,7 @@ export class AutomationManager {
     }
   }
 
-  /**
-   * Throw a descriptive error, before any wiring, when `automation` declares a
-   * webhook path already claimed by a different active automation.
-   */
+  /** Throw before wiring when a webhook path is already claimed by another active automation. */
   private assertNoWebhookConflict(automation: Automation): void {
     if (!this.httpServer) return;
 
@@ -641,10 +601,7 @@ export class AutomationManager {
     };
   }
 
-  /**
-   * Gracefully stop all automations.
-   * Unsubscribes MQTT handlers, state handlers, webhook routes, stops cron jobs, and calls onStop.
-   */
+  /** Gracefully stop all automations: unwire triggers and invoke `onStop()` on each. */
   async stopAll(): Promise<void> {
     this.logger.info("Stopping all automations");
 
@@ -659,13 +616,7 @@ export class AutomationManager {
     this.logger.info("All automations stopped");
   }
 
-  // -------------------------------------------------------------------------
-  // Query methods (used by debug API)
-  // -------------------------------------------------------------------------
-
-  /**
-   * List all registered automations with their trigger summaries.
-   */
+  /** List all registered automations with their trigger summaries. */
   listAutomations(): {
     name: string;
     enabled: boolean;
@@ -674,10 +625,7 @@ export class AutomationManager {
     return this.records.map((record) => this.serializeAutomation(record));
   }
 
-  /**
-   * Get details for a single automation by name.
-   * Returns null if not found.
-   */
+  /** Get details for one automation by name, or `null` if not found. */
   getAutomation(name: string): {
     name: string;
     enabled: boolean;
@@ -689,8 +637,8 @@ export class AutomationManager {
   }
 
   /**
-   * Return `name`'s retained execution history, most recent first, or `null` for
-   * an unknown automation (a known but never-run automation returns an empty array).
+   * Retained execution history, most recent first, or `null` for an unknown automation
+   * (a known never-run automation returns `[]`).
    */
   getHistory(name: string): ExecutionRecord[] | null {
     const record = this.records.find((r) => r.name === name);
@@ -699,8 +647,7 @@ export class AutomationManager {
   }
 
   /**
-   * Return `name`'s declared and observed relationships, or `null` for an unknown
-   * automation. Declared relationships are complete from the declarations; observed
+   * Declared and observed relationships, or `null` for an unknown automation; observed
    * writes are runtime attribution and grow only with use.
    */
   getRelationships(name: string): AutomationRelationships | null {
@@ -742,8 +689,8 @@ export class AutomationManager {
   }
 
   /**
-   * Return the current contents of the file `name` was loaded from, addressed
-   * strictly by automation name — a caller-supplied path is never accepted.
+   * Current contents of `name`'s source file, addressed strictly by automation name
+   * — a caller-supplied path is never accepted.
    */
   async getSource(name: string): Promise<AutomationSourceResult> {
     const record = this.records.find((r) => r.name === name);
@@ -763,9 +710,7 @@ export class AutomationManager {
     }
   }
 
-  /**
-   * Serialize an automation's triggers for the debug API.
-   */
+  /** Serialize an automation's triggers for the debug API. */
   private serializeAutomation(record: AutomationRecord): {
     name: string;
     enabled: boolean;
@@ -817,9 +762,8 @@ export class AutomationManager {
   }
 
   /**
-   * Manually trigger an automation with a synthetic context, used by the debug API.
-   * A disabled automation is refused with `"disabled"` rather than executed; that is
-   * distinct from `"not_found"`, so an operator can tell "switched off" from "gone".
+   * Manually trigger with a synthetic context; a disabled automation returns `"disabled"`,
+   * distinct from `"not_found"` so "switched off" is distinguishable from "gone".
    */
   async triggerAutomation(name: string, context: TriggerContext): Promise<AutomationTriggerResult> {
     const record = this.records.find((r) => r.name === name);
