@@ -2,9 +2,14 @@ import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { NotificationService } from "@ts-ha/shared/types/notification";
 import type { WeatherService } from "@ts-ha/shared/types/weather";
-import type { Logger } from "pino";
+import pino, { type Logger } from "pino";
 import type { TriggerContext } from "../src/automation.js";
-import type { Config } from "../src/config.js";
+import { AutomationManager } from "../src/automation-manager.js";
+import { type Config, loadConfig } from "../src/config.js";
+import { AggregateDeviceSource } from "../src/device-sources/aggregate.js";
+import { DeviceStateStore } from "../src/device-sources/device-state-store.js";
+import { DeviceVisibility } from "../src/device-visibility.js";
+import { EnergyAggregator } from "../src/energy/energy-aggregator.js";
 import type {
   EngineOptions,
   HomekitServiceContext,
@@ -13,39 +18,52 @@ import type {
 } from "../src/engine.js";
 import { buildEngineWiring, type EngineWiring } from "../src/engine-wiring.js";
 import { EventBus, type StreamEvent } from "../src/events/event-bus.js";
+import { HttpClient } from "../src/http/http-client.js";
+import { MqttService } from "../src/mqtt/mqtt-service.js";
+import { RoomManager } from "../src/room-manager.js";
+import { CronScheduler } from "../src/scheduling/cron-scheduler.js";
 import type { HomekitService } from "../src/services/homekit-service.js";
 import type { NanoleafService } from "../src/services/nanoleaf-service.js";
 import type { PrometheusMetricsService } from "../src/services/prometheus-metrics-service.js";
+import { ServiceRegistry } from "../src/services/service-registry.js";
 import type {
   ShellyService,
   ShellyServiceContext,
   ShellyServiceFactory,
 } from "../src/services/shelly-service.js";
+import { StateManager } from "../src/state/state-manager.js";
+import { WallManager } from "../src/wall-manager.js";
 
+const logger = pino({ level: "silent" });
 const fixturesDir = new URL("./fixtures/empty", import.meta.url).pathname;
 
 function createConfig(overrides: Partial<Config> = {}): Config {
-  const base: Config = {
-    mqtt: {
-      host: "localhost",
-      port: 1883,
-      username: "",
-      password: "",
-      shellyRpcSrc: "ts-home-automation",
+  const base = loadConfig();
+  const deterministic: Config = {
+    ...base,
+    state: { ...base.state, persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
+    deviceRegistry: {
+      ...base.deviceRegistry,
+      enabled: false,
+      persist: false,
+      filePath: "./device-registry.json",
     },
-    zigbee2mqttPrefix: "zigbee2mqtt",
-    logLevel: "info",
-    state: { persist: false, filePath: "./state.json", flushIntervalMs: 1000 },
-    automations: { recursive: false },
-    deviceRegistry: { enabled: false, persist: false, filePath: "./device-registry.json" },
-    devices: { shellyPollMs: 10000, nanoleafPollMs: 10000 },
-    deviceState: { persist: false, filePath: "./device-state.json", flushIntervalMs: 1000 },
-    energy: { sampleIntervalMs: 60000, historyMinutes: 1440 },
-    weather: { latitude: undefined, longitude: undefined, forecastDays: 3 },
-    httpServer: { port: 0, token: "" },
-    services: {},
+    deviceState: {
+      ...base.deviceState,
+      persist: false,
+      filePath: "./device-state.json",
+      flushIntervalMs: 1000,
+    },
+    httpServer: { ...base.httpServer, port: 0, token: "" },
   };
-  return { ...base, ...overrides };
+  return { ...deterministic, ...overrides };
+}
+
+function requireValue<T>(value: T | null, label: string): T {
+  if (value === null) {
+    throw new Error(`Expected ${label} to be set`);
+  }
+  return value;
 }
 
 function createOptions(overrides: Partial<EngineOptions> = {}): EngineOptions {
@@ -101,8 +119,12 @@ function createRecordingLogger(): RecordingLogger {
   return { logger: root as unknown as Logger, childBindings, children, infoMessages };
 }
 
-function childFor(recording: RecordingLogger, service: string): Logger | undefined {
-  return recording.children.find((child) => child.binding.service === service)?.logger;
+function childFor(recording: RecordingLogger, service: string): Logger {
+  const child = recording.children.find((entry) => entry.binding.service === service);
+  if (!child) {
+    throw new Error(`Expected a child logger for "${service}"`);
+  }
+  return child.logger;
 }
 
 function buildWiring(
@@ -111,7 +133,7 @@ function buildWiring(
   return buildEngineWiring({
     options: input.options ?? createOptions(),
     config: input.config ?? createConfig(),
-    logger: input.logger ?? createRecordingLogger().logger,
+    logger: input.logger ?? logger,
     eventBus: input.eventBus ?? new EventBus(),
   });
 }
@@ -141,18 +163,19 @@ describe("buildEngineWiring", () => {
     expect(wiring.deviceRegistry).toBeNull();
     expect(wiring.httpServer).toBeNull();
     expect(wiring.weatherService).toBeNull();
-    expect(wiring.mqtt).toBeDefined();
-    expect(wiring.cron).toBeDefined();
-    expect(wiring.http).toBeDefined();
-    expect(wiring.stateManager).toBeDefined();
-    expect(wiring.serviceRegistry).toBeDefined();
-    expect(wiring.deviceVisibility).toBeDefined();
-    expect(wiring.deviceStateStore).toBeDefined();
-    expect(wiring.deviceSources).toBeDefined();
-    expect(wiring.energyAggregator).toBeDefined();
-    expect(wiring.roomManager).toBeDefined();
-    expect(wiring.wallManager).toBeDefined();
-    expect(wiring.manager).toBeDefined();
+    expect(wiring.serviceRegistry.keys()).toEqual([]);
+    expect(wiring.mqtt).toBeInstanceOf(MqttService);
+    expect(wiring.cron).toBeInstanceOf(CronScheduler);
+    expect(wiring.http).toBeInstanceOf(HttpClient);
+    expect(wiring.stateManager).toBeInstanceOf(StateManager);
+    expect(wiring.serviceRegistry).toBeInstanceOf(ServiceRegistry);
+    expect(wiring.deviceVisibility).toBeInstanceOf(DeviceVisibility);
+    expect(wiring.deviceStateStore).toBeInstanceOf(DeviceStateStore);
+    expect(wiring.deviceSources).toBeInstanceOf(AggregateDeviceSource);
+    expect(wiring.energyAggregator).toBeInstanceOf(EnergyAggregator);
+    expect(wiring.roomManager).toBeInstanceOf(RoomManager);
+    expect(wiring.wallManager).toBeInstanceOf(WallManager);
+    expect(wiring.manager).toBeInstanceOf(AutomationManager);
   });
 
   it("The wiring module is absent from the public surface", () => {
@@ -174,12 +197,12 @@ describe("buildEngineWiring", () => {
     const recording = createRecordingLogger();
     const notificationsInstance = { marker: "notifications" } as unknown as NotificationService;
     const weatherResult = { marker: "weather" } as unknown as WeatherService;
-    let receivedArgs: readonly [unknown, unknown] | null = null;
+    const receivedArgs: Array<readonly [unknown, unknown]> = [];
 
-    const weatherFactory = ((http: unknown, childLogger: unknown) => {
-      receivedArgs = [http, childLogger];
+    const weatherFactory: ServiceFactory<WeatherService> = (http, childLogger) => {
+      receivedArgs.push([http, childLogger]);
       return weatherResult;
-    }) as ServiceFactory<WeatherService>;
+    };
 
     const wiring = buildWiring({
       options: createOptions({
@@ -188,12 +211,15 @@ describe("buildEngineWiring", () => {
       logger: recording.logger,
     });
 
-    expect(wiring.serviceRegistry.get("notifications")).toBe(notificationsInstance);
-    expect(wiring.serviceRegistry.get("weather")).toBe(weatherResult);
+    expect(wiring.serviceRegistry.get<NotificationService>("notifications")).toBe(
+      notificationsInstance,
+    );
+    expect(wiring.serviceRegistry.get<WeatherService>("weather")).toBe(weatherResult);
     expect(wiring.weatherService).toBe(weatherResult);
-    expect(receivedArgs).not.toBeNull();
-    expect(receivedArgs?.[0]).toBe(wiring.http);
-    expect(receivedArgs?.[1]).toBe(childFor(recording, "weather"));
+    expect(receivedArgs).toHaveLength(1);
+    const args = receivedArgs[0];
+    expect(args?.[0]).toBe(wiring.http);
+    expect(args?.[1]).toBe(childFor(recording, "weather"));
   });
 
   it("Undefined services are skipped", () => {
@@ -207,6 +233,8 @@ describe("buildEngineWiring", () => {
     });
 
     expect(wiring.serviceRegistry.keys()).toEqual([]);
+    expect(wiring.serviceRegistry.has("notifications")).toBe(false);
+    expect(wiring.serviceRegistry.has("weather")).toBe(false);
     expect(wiring.weatherService).toBeNull();
   });
 
@@ -215,18 +243,18 @@ describe("buildEngineWiring", () => {
     const recording = createRecordingLogger();
     const shellyResult = { marker: "shelly" } as unknown as ShellyService;
     const homekitResult = { marker: "homekit" } as unknown as HomekitService;
-    let shellyContext: ShellyServiceContext | null = null;
-    let homekitContext: HomekitServiceContext | null = null;
+    const shellyContexts: ShellyServiceContext[] = [];
+    const homekitContexts: HomekitServiceContext[] = [];
 
-    const shellyFactory = ((ctx: ShellyServiceContext) => {
-      shellyContext = ctx;
+    const shellyFactory: ShellyServiceFactory = (ctx) => {
+      shellyContexts.push(ctx);
       return shellyResult;
-    }) as ShellyServiceFactory;
+    };
 
-    const homekitFactory = ((ctx: HomekitServiceContext) => {
-      homekitContext = ctx;
+    const homekitFactory: HomekitServiceFactory = (ctx) => {
+      homekitContexts.push(ctx);
       return homekitResult;
-    }) as HomekitServiceFactory;
+    };
 
     const wiring = buildWiring({
       options: createOptions({
@@ -235,21 +263,23 @@ describe("buildEngineWiring", () => {
       logger: recording.logger,
     });
 
-    expect(wiring.serviceRegistry.get("shelly")).toBe(shellyResult);
-    expect(wiring.serviceRegistry.get("homekit")).toBe(homekitResult);
-    expect(shellyContext).not.toBeNull();
-    expect(homekitContext).not.toBeNull();
-    expect(shellyContext).toMatchObject({
-      http: wiring.http,
-      mqtt: wiring.mqtt,
-      logger: childFor(recording, "shelly"),
-    });
-    expect(homekitContext).toMatchObject({
-      http: wiring.http,
-      logger: childFor(recording, "homekit"),
-      devices: wiring.deviceSources,
-      deviceVisibility: wiring.deviceVisibility,
-    });
+    expect(shellyContexts).toHaveLength(1);
+    expect(homekitContexts).toHaveLength(1);
+    const shelly = requireValue(shellyContexts[0] ?? null, "shelly context");
+    const homekit = requireValue(homekitContexts[0] ?? null, "homekit context");
+    expect(Object.keys(shelly).sort()).toEqual(["http", "logger", "mqtt"]);
+    expect(shelly.http).toBe(wiring.http);
+    expect(shelly.mqtt).toBe(wiring.mqtt);
+    expect(shelly.logger).toBe(childFor(recording, "shelly"));
+    expect(Object.keys(homekit).sort()).toEqual(["deviceVisibility", "devices", "http", "logger"]);
+    expect(homekit.http).toBe(wiring.http);
+    expect(homekit.logger).toBe(childFor(recording, "homekit"));
+    expect(homekit.devices).toBe(wiring.deviceSources);
+    expect(homekit.deviceVisibility).toBe(wiring.deviceVisibility);
+    expect(wiring.serviceRegistry.has("shelly")).toBe(true);
+    expect(wiring.serviceRegistry.get<ShellyService>("shelly")).toBe(shellyResult);
+    expect(wiring.serviceRegistry.has("homekit")).toBe(true);
+    expect(wiring.serviceRegistry.get<HomekitService>("homekit")).toBe(homekitResult);
   });
 
   it("Well-known services register before HomeKit and custom services", () => {
@@ -264,13 +294,13 @@ describe("buildEngineWiring", () => {
     const wiring = buildWiring({
       options: createOptions({
         services: {
-          notifications: notification,
-          weather,
-          shelly,
-          nanoleaf,
-          metrics,
-          homekit,
           custom: { marker: "custom" },
+          homekit,
+          metrics,
+          nanoleaf,
+          shelly,
+          weather,
+          notifications: notification,
         },
       }),
     });
@@ -291,34 +321,39 @@ describe("buildEngineWiring", () => {
     const recording = createRecordingLogger();
     const customInstance = { marker: "custom-instance" };
     const customFactoryResult = { marker: "custom-factory" };
-    let receivedArgs: readonly [unknown, unknown] | null = null;
+    const receivedArgs: Array<readonly [unknown, unknown]> = [];
 
-    const customFactory = ((http: unknown, childLogger: unknown) => {
-      receivedArgs = [http, childLogger];
+    const customFactory: ServiceFactory<unknown> = (http, childLogger) => {
+      receivedArgs.push([http, childLogger]);
       return customFactoryResult;
-    }) as ServiceFactory<unknown>;
+    };
 
     const wiring = buildWiring({
       options: createOptions({
         services: {
-          notifications: { marker: "notifications" } as unknown as NotificationService,
-          homekit: { marker: "homekit" } as unknown as HomekitService,
-          "custom-instance": customInstance,
           "custom-factory": customFactory,
+          "custom-instance": customInstance,
+          homekit: { marker: "homekit" } as unknown as HomekitService,
+          notifications: { marker: "notifications" } as unknown as NotificationService,
         },
       }),
       logger: recording.logger,
     });
 
-    expect(wiring.serviceRegistry.get("custom-instance")).toBe(customInstance);
-    expect(wiring.serviceRegistry.get("custom-factory")).toBe(customFactoryResult);
-    expect(receivedArgs).not.toBeNull();
-    expect(receivedArgs?.[0]).toBe(wiring.http);
-    expect(receivedArgs?.[1]).toBe(childFor(recording, "custom-factory"));
-
-    const keys = wiring.serviceRegistry.keys();
-    expect(keys.indexOf("custom-instance")).toBeGreaterThan(keys.indexOf("homekit"));
-    expect(keys.indexOf("custom-factory")).toBeGreaterThan(keys.indexOf("homekit"));
+    expect(wiring.serviceRegistry.get<{ marker: string }>("custom-instance")).toBe(customInstance);
+    expect(wiring.serviceRegistry.get<{ marker: string }>("custom-factory")).toBe(
+      customFactoryResult,
+    );
+    expect(receivedArgs).toHaveLength(1);
+    const args = receivedArgs[0];
+    expect(args?.[0]).toBe(wiring.http);
+    expect(args?.[1]).toBe(childFor(recording, "custom-factory"));
+    expect(wiring.serviceRegistry.keys()).toEqual([
+      "notifications",
+      "homekit",
+      "custom-factory",
+      "custom-instance",
+    ]);
   });
 
   it("State changes are wired eagerly", () => {
@@ -355,12 +390,17 @@ describe("buildEngineWiring", () => {
     const received: StreamEvent[] = [];
     eventBus.subscribe((event) => received.push(event));
     const wiring = buildWiring({ eventBus });
-    const trigger: TriggerContext = { type: "cron", expression: "* * * * *" };
+    const trigger: TriggerContext = {
+      type: "state",
+      key: "night_mode",
+      newValue: true,
+      oldValue: false,
+    };
 
     await wiring.manager.getExecutionRecorder().run("my-automation", trigger, async () => {});
 
     expect(received).toHaveLength(1);
-    expect(received[0]).toMatchObject({
+    expect(received[0]).toEqual({
       category: "automation_execution",
       automation: "my-automation",
       trigger,
@@ -572,8 +612,24 @@ describe("engine delegation", () => {
       "runTeardown",
       "async start()",
       "async stop()",
+      "wireDeviceEvents",
+      "CoreContext",
+      "return {",
+      "streamLogger",
+      "events: eventBus",
+      "rooms: roomManager",
+      "walls: wallManager",
+      "energy: energyAggregator",
     ]) {
       expect(source).toContain(marker);
     }
+
+    const startIndex = source.indexOf("async start()");
+    const stopIndex = source.indexOf("async stop()");
+    const wireDeviceEventsCall = "wireDeviceEvents(deviceSources, eventBus, deviceStateStore)";
+    expect(startIndex).toBeGreaterThan(-1);
+    expect(stopIndex).toBeGreaterThan(startIndex);
+    expect(source.indexOf(wireDeviceEventsCall)).toBeGreaterThan(startIndex);
+    expect(source.indexOf(wireDeviceEventsCall)).toBeLessThan(stopIndex);
   });
 });
