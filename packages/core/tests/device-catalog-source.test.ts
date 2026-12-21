@@ -13,6 +13,7 @@
  * real classes that factory would use instead.
  */
 import { beforeAll, describe, expect, it } from "bun:test";
+import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pino, { type Logger } from "pino";
@@ -1073,5 +1074,17 @@ describe("DeviceCatalogSource with a Zigbee group descriptor", () => {
     source.start(sink);
 
     expect(sink.added.size).toBe(0);
+  });
+});
+
+describe("homekit-crypto-polyfill source markers", () => {
+  it("keeps the chacha.d.ts reference directive and one-line Bun chacha20-poly1305 workaround", async () => {
+    const source = await readFile(
+      new URL("../src/services/homekit-crypto-polyfill.ts", import.meta.url),
+      "utf-8",
+    );
+
+    expect(source).toContain('/// <reference path="../chacha.d.ts" />');
+    expect(source).toContain("// Bun lacks native chacha20-poly1305;");
   });
 });

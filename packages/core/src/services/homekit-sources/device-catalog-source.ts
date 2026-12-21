@@ -1,19 +1,3 @@
-/**
- * The single {@link AccessorySource} `HomekitService` uses: a thin bridge from the
- * shared `AggregateDeviceSource` to HAP, keyed by `descriptor.qualifiedId`.
- *
- * Two sources feed it. The accessory catalog replays what was bridged last run, so a
- * cold start advertises the same accessory set — and therefore the same identifiers —
- * before any device has been enumerated. The aggregate then adds every currently
- * visible device.
- *
- * Reconciliation is additive: a device missing from one enumeration keeps its
- * accessory bridged with its last-known state, because a disappearance is usually
- * transient (a Zigbee2MQTT restart, an interrupted interview, an enumeration gap)
- * and unbridging destroys the user's room, scenes, and automations in the Home app.
- * An accessory is removed only on an explicit `DeviceVisibility` hide or catalog
- * retention pruning.
- */
 import type { Logger } from "pino";
 import type { AggregateDeviceSource } from "../../device-sources/aggregate.js";
 import type { DeviceDescriptor } from "../../device-sources/device-source.js";
@@ -40,12 +24,7 @@ interface TrackedAccessory {
   created: CreatedAccessory;
   /** `capabilityFingerprint()` of the capabilities this accessory's services came from. */
   capabilityFingerprint: string;
-  /**
-   * `capabilityFingerprint()` of the last descriptor whose rebuild was refused for
-   * mapping to no supported HomeKit service, or `null` when none was. A device that
-   * stays unmappable is warned about once per distinct fingerprint rather than on
-   * every state notification; a successful (re)build clears it.
-   */
+  /** Last unmappable descriptor fingerprint, warned once per fingerprint; a rebuild clears it. */
   refusedFingerprint: string | null;
 }
 
@@ -62,8 +41,7 @@ export class DeviceCatalogSource implements AccessorySource {
     hidden: boolean;
   }): void => {
     if (change.hidden) {
-      // Hiding is an explicit removal: drop the catalog entry too, so a later
-      // startup does not resurrect the accessory from it.
+      // Hiding is explicit removal: drop the catalog entry too so restart cannot resurrect it.
       this.catalog?.remove(change.qualifiedId);
       this.remove(change.qualifiedId);
       return;
@@ -83,8 +61,8 @@ export class DeviceCatalogSource implements AccessorySource {
   start(sink: AccessorySink): void {
     this.sink = sink;
 
-    // Catalog first: an accessory HomeKit has already seen must be bridged before
-    // publication, even when no device source yields anything this run.
+    // Catalog first: restore known accessories before publication, even with no live enumeration.
+    // Hidden devices are skipped on restore and subscription; hiding drops the catalog entry.
     this.restoreCatalogued();
     this.refresh();
 
@@ -92,24 +70,15 @@ export class DeviceCatalogSource implements AccessorySource {
       if (!descriptor.hidden) this.addOrUpdate(descriptor);
       this.reconcileAdditions();
     });
-    // A source can change its device set without announcing the individual
-    // descriptors — a fresh `bridge/devices` payload, a removed group. That is
-    // where a device that reappears after an absence becomes visible again, so
-    // reconcile additively here instead of waiting for its first state event.
+    // A source can change its device set without announcing descriptors (e.g. fresh
+    // `bridge/devices`); reconcile additions so a reappearing device becomes visible.
     this.unsubscribeSetChanged = this.devices.onDeviceSetChanged(() => {
       this.reconcileAdditions();
     });
     this.visibility.onChange(this.onVisibilityChange);
   }
 
-  /**
-   * Re-enumerate every visible device and add any accessory not already tracked.
-   *
-   * Additive only — it never removes, so an accessory survives an enumeration gap.
-   * Callers use it to pick up devices whose inventory a device source populated
-   * inside its own `start()`, before the aggregate subscribed and could deliver a
-   * change notification.
-   */
+  /** Re-enumerate visible devices and add untracked ones; additive only, never removes. */
   refresh(): void {
     if (!this.sink) return;
     for (const descriptor of this.devices.listVisible()) {
@@ -117,12 +86,7 @@ export class DeviceCatalogSource implements AccessorySource {
     }
   }
 
-  /**
-   * Unbridge a tracked accessory — the explicit removal path, used by a
-   * `DeviceVisibility` hide and by catalog retention pruning. Removing it also
-   * forgets the accessory, so a reappearance rebuilds it (with the catalogued or
-   * derived UUID, which is stable either way).
-   */
+  /** Unbridge a tracked accessory (explicit hide or retention prune); a reappearance rebuilds it. */
   remove(qualifiedId: string): void {
     if (!this.sink) return;
     if (!this.accessories.has(qualifiedId)) return;
@@ -141,18 +105,13 @@ export class DeviceCatalogSource implements AccessorySource {
     this.sink = null;
   }
 
-  // ---------------------------------------------------------------------------
-  // Internal
-  // ---------------------------------------------------------------------------
-
   private addOrUpdate(descriptor: DeviceDescriptor): void {
     if (!this.sink) return;
 
     const existing = this.accessories.get(descriptor.qualifiedId);
     if (existing) {
-      // A live descriptor whose capabilities no longer match what the bridged
-      // accessory was built from supersedes it: rebuild with the SAME UUID, so the
-      // AID is unchanged and HomeKit sees a service change, not a new accessory.
+      // Changed capabilities rebuild with the SAME UUID, so the AID is unchanged and HomeKit
+      // sees a service change, not a new accessory.
       const fingerprint = capabilityFingerprint(descriptor.capabilities);
       if (existing.capabilityFingerprint !== fingerprint) {
         this.rebuild(descriptor, existing, fingerprint);
@@ -175,19 +134,14 @@ export class DeviceCatalogSource implements AccessorySource {
     this.addAccessory(descriptor, this.catalog?.get(descriptor.qualifiedId)?.uuid, true);
   }
 
-  /**
-   * Bridge every catalogued accessory that is not already tracked, without touching
-   * the catalog: a restored entry was not observed this run, so its `lastSeenAt`
-   * must not move. A hidden device is skipped — hiding is the explicit removal path.
-   */
+  /** Bridge untracked catalogued entries without touching the catalog; hidden devices skipped. */
   private restoreCatalogued(): void {
     if (!this.sink || !this.catalog) return;
 
     for (const entry of this.catalog.entries()) {
       if (this.accessories.has(entry.qualifiedId)) continue;
       if (this.visibility.isHidden(entry.qualifiedId)) continue;
-      // One unattachable entry must never abort preparation: it would leave the
-      // source without subscriptions and the bridge frozen for the whole run.
+      // One unattachable entry must not abort preparation (no subscriptions, bridge frozen all run).
       let bridged: boolean;
       try {
         bridged = this.addAccessory(synthesiseRestoredDescriptor(entry), entry.uuid, false);
@@ -198,10 +152,8 @@ export class DeviceCatalogSource implements AccessorySource {
         );
         continue;
       }
-      // A restored entry whose persisted capabilities map to no supported service is
-      // the one way a catalogued accessory can still fail to appear. Identity itself
-      // is safe — purge is disabled, so a later re-add reuses the AID — but this is
-      // the loud case, not the quietest: warn rather than a contradictory debug pair.
+      // A restored entry mapping to no supported service is warned, not debugged; purge is
+      // disabled, so a later re-add reuses the AID.
       if (!bridged) {
         this.logger.warn(
           { device: entry.qualifiedId, uuid: entry.uuid },
@@ -217,14 +169,8 @@ export class DeviceCatalogSource implements AccessorySource {
   }
 
   /**
-   * Build and bridge one accessory, tracking it in this source.
-   *
-   * @param explicitUuid the catalogued UUID to reuse; omitted for a first-seen device.
-   * @param observed whether this descriptor was enumerated this run. A restored entry
-   * carries no state, so it is bridged without applying one and without advancing the
-   * catalog; the first live descriptor does both.
-   * @returns whether an accessory was bridged — false when its capabilities map to no
-   * supported HomeKit service, so the restore path can distinguish the two cases.
+   * Build and bridge one accessory; `explicitUuid` reuses the catalog UUID. Returns false when
+   * unsupported (restore warns); an unobserved restore applies no state and leaves the catalog.
    */
   private addAccessory(
     descriptor: DeviceDescriptor,
@@ -237,11 +183,7 @@ export class DeviceCatalogSource implements AccessorySource {
     return true;
   }
 
-  /**
-   * Build one accessory, or `null` when its capabilities map to no supported
-   * HomeKit service. Construction is separated from bridging so a replacement can be
-   * built before the accessory it supersedes is unbridged.
-   */
+  /** Build one accessory, or null when unsupported; built before the superseded one is unbridged. */
   private buildAccessory(
     descriptor: DeviceDescriptor,
     explicitUuid: string | undefined,
@@ -294,8 +236,7 @@ export class DeviceCatalogSource implements AccessorySource {
           "Error applying initial state to HomeKit accessory",
         );
       }
-      // The catalog learns the UUID actually used, which is what keeps identity
-      // frozen even if the seed derivation changes later.
+      // Record the UUID actually used so identity stays frozen even if seed derivation changes.
       this.catalog?.record(descriptor, created.accessory.UUID);
     }
 
@@ -306,14 +247,8 @@ export class DeviceCatalogSource implements AccessorySource {
   }
 
   /**
-   * Replace a bridged accessory whose device outgrew its persisted capabilities: the
-   * same UUID is rebuilt with the live ones, so only the service set changes and the
-   * identifier does not. The replacement is built first — a descriptor that no longer
-   * maps to a supported accessory must never unbridge a working one, and is warned
-   * about once per distinct capability set so a permanently unmappable device cannot
-   * bury that warning under one line per state notification.
-   *
-   * @param fingerprint `capabilityFingerprint()` of the descriptor's capabilities.
+   * Rebuild with the same UUID so only the service set changes. An unmappable descriptor keeps
+   * the existing accessory and warns once per fingerprint; the replacement builds first.
    */
   private rebuild(
     descriptor: DeviceDescriptor,
@@ -343,12 +278,8 @@ export class DeviceCatalogSource implements AccessorySource {
   }
 
   /**
-   * Add every visible device that has no tracked accessory yet — a device that
-   * reappears after an absence is re-added here, with the same UUID (and therefore
-   * the same AID), without waiting for a further state event.
-   *
-   * Additive only: a tracked accessory whose device is absent stays bridged with
-   * its last-known state. Removal is explicit — `DeviceVisibility` hide or pruning.
+   * Add visible devices not yet tracked (additive only: absent devices stay bridged with their
+   * last state; removal is explicit — hide or prune).
    */
   private reconcileAdditions(): void {
     if (!this.sink) return;
@@ -360,11 +291,7 @@ export class DeviceCatalogSource implements AccessorySource {
   }
 }
 
-/**
- * The minimum descriptor needed to run the accessory factory for a catalogued entry:
- * the identity it was bridged under, its persisted capabilities, no state, and not
- * reachable. `observation` records the last time it was actually seen.
- */
+/** Minimal descriptor for rebuilding a catalogued entry: identity, capabilities, no state. */
 function synthesiseRestoredDescriptor(entry: CatalogEntry): DeviceDescriptor {
   return {
     source: entry.source,

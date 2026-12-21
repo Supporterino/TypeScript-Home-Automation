@@ -1,14 +1,4 @@
-/**
- * Polyfills `chacha20-poly1305` cipher support for `node:crypto` under Bun.
- *
- * `hap-nodejs` requires this cipher for HAP encryption. Bun does not yet
- * implement it natively ([oven-sh/bun#25837](https://github.com/oven-sh/bun/issues/25837)).
- *
- * This module patches `crypto.getCiphers()`, `crypto.createCipheriv()`, and
- * `crypto.createDecipheriv()` to use the pure-JS `chacha` package when the
- * algorithm is `chacha20-poly1305`. It is idempotent and only applies when
- * the cipher is missing.
- */
+// Bun lacks native chacha20-poly1305; patch node:crypto to use pure-JS chacha for hap-nodejs.
 
 /// <reference path="../chacha.d.ts" />
 
