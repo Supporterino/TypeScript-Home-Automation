@@ -15,10 +15,8 @@ interface CacheLogCoordinates {
 const DEFAULT_MAX_ENTRIES = 100;
 
 /**
- * Per-instance, string-keyed JSON cache with a fixed TTL and a bounded entry count.
- *
- * The cache key is opaque to this class and is never logged; callers pass a
- * provider label so failure logs stay identifiable without exposing the URL.
+ * Per-instance string-keyed JSON cache with fixed TTL and bounded entries. The cache key
+ * is opaque and never logged; callers pass a provider label for identifiable failure logs.
  */
 export class CachedJsonClient {
   private readonly cache = new Map<string, CacheEntry>();
@@ -37,7 +35,6 @@ export class CachedJsonClient {
     const entry = this.cache.get(key);
     if (entry && Date.now() - entry.fetchedAt < this.ttlMs) {
       this.logger.debug(fields, "Cache hit");
-      // The cache stores unknown data; the caller owns the key-to-type mapping.
       return entry.data as T;
     }
 
@@ -71,7 +68,7 @@ export class CachedJsonClient {
   }
 
   private store(key: string, entry: CacheEntry): void {
-    // Map preserves insertion order, so the first key is the oldest.
+    // Map preserves insertion order, so the first key is the oldest and is evicted at capacity.
     while (this.cache.size >= this.maxEntries) {
       const oldestKey = this.cache.keys().next().value;
       if (oldestKey === undefined) break;

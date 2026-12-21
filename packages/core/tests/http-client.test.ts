@@ -77,6 +77,26 @@ describe("HttpClient", () => {
       expect(response.ok).toBe(true);
     });
 
+    it("masks sensitive query params and token path segments in logs", async () => {
+      const logs: string[] = [];
+      const capturingLogger = pino(
+        { level: "debug" },
+        {
+          write: (line: string) => {
+            logs.push(line);
+          },
+        },
+      );
+      const loggingClient = new HttpClient(capturingLogger);
+      mockFetch({ ok: true });
+      const token = "AbCdEfGhIjKlMnOpQrStUvWx";
+      await loggingClient.get(`https://api.example.com/api/v1/${token}?appid=secret123`);
+      const output = logs.join("");
+      expect(output).not.toContain("secret123");
+      expect(output).not.toContain(token);
+      expect(output).toContain("***");
+    });
+
     it("handles invalid URLs gracefully", async () => {
       mockFetch();
       // relative URL — new URL() will throw, sanitizeUrl should return it unchanged

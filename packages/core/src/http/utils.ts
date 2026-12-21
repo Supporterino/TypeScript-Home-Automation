@@ -2,9 +2,7 @@ import { SESSION_COOKIE } from "@ts-ha/shared";
 
 export { SESSION_COOKIE };
 
-/**
- * Map pino level name to numeric value.
- */
+/** Map a pino level name to its numeric value (defaults to info = 30). */
 export function levelNameToNumber(level: string): number {
   switch (level.toLowerCase()) {
     case "trace":
