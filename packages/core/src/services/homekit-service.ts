@@ -38,9 +38,8 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * The seed string hashed into the bridge's stable HomeKit UUID — the configured
- * username (MAC address) alone. A hap-nodejs-independent function so the
- * characterisation test can freeze this pairing-critical value without importing it.
+ * Seed for the bridge's stable HomeKit UUID — the configured username (MAC) alone,
+ * so bridge identity survives renames.
  */
 export function bridgeUuidSeed(username: string): string {
   return username;
@@ -50,16 +49,13 @@ export function bridgeUuidSeed(username: string): string {
 interface HapStorageFileNames {
   /** `AccessoryInfo.<device-id>.json` — pairing: PIN, key pair, and paired controllers. */
   accessoryInfo: string;
-  /** `IdentifierCache.<device-id>.json` — the UUID→AID and UUID→IID mappings. */
+  /** `IdentifierCache.<device-id>.json` — UUID→AID and UUID→IID mappings. */
   identifierCache: string;
 }
 
 /**
- * The file names `hap-nodejs` uses for a bridge's HAP storage, mirroring
- * `AccessoryInfo.persistKey` / `IdentifierCache.persistKey` (v0.14): the username's
- * colons are dropped and the remainder upper-cased, so "CC:22:3D:E3:CE:F8" is stored
- * as "CC223DE3CEF8". Reimplemented here rather than imported so diagnostics do not
- * reach into `hap-nodejs` internals.
+ * The file names `hap-nodejs` uses for a bridge's HAP storage (v0.14): username's
+ * colons dropped, remainder upper-cased. Reimplemented to avoid `hap-nodejs` internals.
  */
 function hapStorageFileNames(username: string): HapStorageFileNames {
   const deviceId = username.replace(/:/g, "").toUpperCase();
@@ -89,9 +85,8 @@ async function fileExists(file: string): Promise<boolean> {
 }
 
 /**
- * The number of paired controllers recorded in an `AccessoryInfo` file, or `null`
- * when it cannot be read. Only this count is ever surfaced: the same file holds the
- * PIN and the pairing keys, which must never be logged.
+ * Paired-controller count from an `AccessoryInfo` file, or `null` when unreadable.
+ * Only this count is surfaced: that file holds the PIN and pairing keys, which are never logged.
  */
 function countPairedControllers(contents: string): number | null {
   let parsed: unknown;
@@ -120,14 +115,12 @@ interface HapModules {
 export interface HomekitServiceOptions {
   /**
    * HomeKit pairing PIN in the format "XXX-XX-XXX".
-   *
    * @example "031-45-154"
    */
   pinCode: string;
 
   /**
-   * Directory where HAP pairing data is persisted between restarts, created if absent.
-   *
+   * Directory for persisted HAP pairing data, created if absent; part of HAP storage identity.
    * @default "./homekit-persist"
    */
   persistPath?: string;
@@ -145,59 +138,36 @@ export interface HomekitServiceOptions {
   port?: number;
 
   /**
-   * HAP bridge MAC address ("XX:XX:XX:XX:XX:XX"); must be unique on the network.
+   * HAP bridge MAC address ("XX:XX:XX:XX:XX:XX"); unique on the network.
    * @default "CC:22:3D:E3:CE:F8"
    */
   username?: string;
 
-  /**
-   * Network interfaces or IP addresses to advertise mDNS on, passed to `hap-nodejs`'
-   * `publish({ bind })`; undefined advertises on all interfaces. Accepts one or an array.
-   */
+  /** Network interfaces or IPs to advertise mDNS on (`publish({ bind })`); undefined uses all. */
   bind?: string | string[];
 
   /**
-   * Maximum time, in ms, publication waits for the engine to start its device
-   * sources, and then for every available, started device source to report
-   * `hasEnumerated`; when it elapses the bridge publishes with the accessories it
-   * has and logs the pending sources. Also the delay of the fallback timer that
-   * publishes when `onEngineReady()` is never invoked; the fallback applies the
-   * same gates, so a slow engine or a started source that has not enumerated
-   * delays the fallback publication by at most this bound again.
-   *
+   * Bound, in ms, on waiting for sources to start and enumerate; also the fallback timer delay.
    * @default 20000
    */
   readyTimeoutMs?: number;
 
   /**
-   * Days a catalogued accessory may stay absent — while its source has enumerated
-   * in the current run — before its catalog entry is pruned. `0` disables pruning.
-   *
+   * Days an absent catalogued accessory stays before pruning (while enumerated); `0` disables pruning.
    * @default 30
    */
   accessoryRetentionDays?: number;
 
-  /**
-   * @deprecated Device refresh no longer runs inside `HomekitService`; each device
-   * source owns its own poll interval. This option has no effect.
-   */
+  /** @deprecated Device refresh is owned by each device source; this option has no effect. */
   pollIntervalMs?: number;
 
-  /**
-   * @deprecated Moved to engine-level configuration: pass it via
-   * `createEngine({ stateToggles: [...] })`. Present here only so a caller upgrading
-   * from the old location gets a clear rejection rather than a silently ignored option.
-   */
+  /** @deprecated Moved to `createEngine({ stateToggles: [...] })`; rejected here if present. */
   stateToggles?: StateToggleConfig[];
 }
 
 /**
- * A `ServicePlugin` that runs a HomeKit bridge: it advertises a HAP bridge via
- * `hap-nodejs` and bridges the shared `AggregateDeviceSource`'s devices into HomeKit.
- *
- * Preparation happens in `onStart()`, but publication is deferred to a readiness
- * gate: publishing a partial accessory set makes HomeKit drop and renumber
- * accessories, which destroys their room, scene, and automation assignments.
+ * A `ServicePlugin` that advertises a HAP bridge via `hap-nodejs` and bridges the
+ * shared `AggregateDeviceSource`'s devices into HomeKit.
  */
 export class HomekitService implements ServicePlugin {
   readonly serviceKey = HOMEKIT_SERVICE_KEY;
@@ -206,29 +176,24 @@ export class HomekitService implements ServicePlugin {
   /** Set to `true` only after `bridge.publish()` resolves successfully. */
   private published = false;
 
-  /** Maps qualifiedId → CreatedAccessory (accessory + updateState fn). */
+  /** Maps qualifiedId → CreatedAccessory. */
   private readonly accessories: Map<string, CreatedAccessory> = new Map();
 
-  /** The single accessory source, constructed in `onStart()`. */
   private sources: AccessorySource[] = [];
 
-  /** The device-catalog source, retained typed so publication can re-enumerate it. */
+  /** Retained typed so publication can re-enumerate it. */
   private catalogSource: DeviceCatalogSource | null = null;
 
-  /** The persisted accessory catalog, loaded in preparation and flushed on stop. */
+  /** Persisted accessory catalog, loaded in preparation and flushed on stop. */
   private catalog: HomekitAccessoryCatalog | null = null;
 
-  /**
-   * Qualified ids the catalog held when it was loaded, captured before any live
-   * descriptor could be recorded, so publication can tell what it restored from disk
-   * apart from what this run enumerated.
-   */
+  /** Catalog ids at load time, to distinguish restored accessories from live ones. */
   private catalogRestoredIds: ReadonlySet<string> = new Set();
 
   /** Publish parameters resolved during preparation, consumed by the publish task. */
   private publishTarget: { username: string; port: number } | null = null;
 
-  /** The in-flight publication, so the engine-ready and fallback paths publish once. */
+  /** In-flight publication, so the engine-ready and fallback paths publish once. */
   private publishTask: Promise<void> | null = null;
 
   /** Fallback publication timer, armed in `onStart()` and cleared by `onEngineReady()`. */
@@ -237,10 +202,7 @@ export class HomekitService implements ServicePlugin {
   /** Set by `onStop()` so a waiting publication aborts instead of racing shutdown. */
   private stopping = false;
 
-  /**
-   * The engine's device-sources-started signal, captured in `onStart()`; `null`
-   * when the service runs standalone, where there is no engine phase to await.
-   */
+  /** Engine's device-sources-started signal; `null` when running standalone. */
   private deviceSourcesStarted: Promise<void> | null = null;
 
   /** Resolved by `onStop()`; aborts a bounded wait so shutdown never blocks on it. */
@@ -259,8 +221,7 @@ export class HomekitService implements ServicePlugin {
     private readonly options: HomekitServiceOptions,
     private readonly visibility: DeviceVisibility,
   ) {
-    // `stateToggles` moved to engine-level configuration; reject the old location
-    // explicitly rather than silently ignoring it.
+    // stateToggles moved to engine-level configuration; reject the old location explicitly.
     if (this.options.stateToggles !== undefined) {
       throw new Error(
         "HomekitServiceOptions.stateToggles is no longer supported. " +
@@ -272,14 +233,7 @@ export class HomekitService implements ServicePlugin {
       options.accessoryRetentionDays ?? DEFAULT_ACCESSORY_RETENTION_DAYS;
   }
 
-  // ---------------------------------------------------------------------------
-  // Public API
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Returns a snapshot of the current bridge state.
-   * Safe to call at any time, including before `onStart`.
-   */
+  /** Snapshot of the current bridge state; safe to call before `onStart`. */
   getStatus(): HomekitStatus {
     return {
       running: this.published,
@@ -292,10 +246,7 @@ export class HomekitService implements ServicePlugin {
     };
   }
 
-  /**
-   * The effective readiness and retention settings after applying defaults, so
-   * callers and tests can read them without widening the wire `HomekitStatus`.
-   */
+  /** Effective readiness and retention settings after applying defaults. */
   getEffectiveOptions(): { readyTimeoutMs: number; accessoryRetentionDays: number } {
     return {
       readyTimeoutMs: this.readyTimeoutMs,
@@ -303,22 +254,14 @@ export class HomekitService implements ServicePlugin {
     };
   }
 
-  /**
-   * Mounts `GET /api/homekit/status` on the shared Hono app.
-   * The route is automatically protected by the `/api/*` auth middleware.
-   */
+  /** Mounts `GET /api/homekit/status`, protected by the `/api/*` auth middleware. */
   registerRoutes(app: Hono): void {
     app.get("/api/homekit/status", (c) => c.json(this.getStatus()));
   }
 
-  // ---------------------------------------------------------------------------
-  // ServicePlugin lifecycle
-  // ---------------------------------------------------------------------------
-
   /**
-   * Prepares the bridge and starts the accessory sources, but never publishes:
-   * the device surface is still being populated at this point, and publishing a
-   * partial set makes HomeKit drop the accessories it does not see.
+   * Prepares the bridge and starts the accessory sources; publication is deferred
+   * because publishing a partial accessory set makes HomeKit drop and renumber accessories.
    */
   async onStart(ctx: CoreContext): Promise<void> {
     const modules = await this.loadHapModules();
@@ -330,9 +273,8 @@ export class HomekitService implements ServicePlugin {
     this.stopping = false;
     this.published = false;
     this.publishTask = null;
-    // The engine's phase signal, so the fallback timer cannot publish while the
-    // device surface is still being constructed. A fresh stop signal per run, so a
-    // bounded wait aborts as soon as shutdown starts instead of holding `onStop()`.
+    // Engine's phase signal, so the fallback timer cannot publish before the device
+    // surface exists; a fresh stop signal aborts bounded waits as soon as shutdown starts.
     this.deviceSourcesStarted = ctx.deviceSourcesStarted ?? null;
     this.stopSignal = new Promise<void>((resolve) => {
       this.signalStop = resolve;
@@ -356,15 +298,10 @@ export class HomekitService implements ServicePlugin {
   }
 
   /**
-   * Lazily loads `hap-nodejs` so that simply importing `HomekitService` does not
-   * evaluate the module (which checks for native crypto ciphers). Under Bun the
-   * missing chacha20-poly1305 cipher is polyfilled first. Returns `null` after
-   * logging when loading fails.
+   * Lazily loads `hap-nodejs` so importing `HomekitService` does not evaluate it
+   * (native cipher checks); installs the Bun chacha20-poly1305 polyfill first.
    */
   private async loadHapModules(): Promise<HapModules | null> {
-    // Lazily load hap-nodejs so that simply importing HomekitService does not
-    // evaluate the hap-nodejs module (which checks for native crypto ciphers).
-    // Under Bun we polyfill the missing chacha20-poly1305 cipher first.
     await import("./homekit-crypto-polyfill.js");
 
     try {
@@ -380,11 +317,7 @@ export class HomekitService implements ServicePlugin {
     }
   }
 
-  /**
-   * Configures HAP storage, loads the accessory catalog, runs startup diagnostics,
-   * creates and configures the bridge, and records the publish target — without
-   * publishing.
-   */
+  /** Configures HAP storage, scans diagnostics, loads the catalog, and creates the bridge without publishing. */
   private async prepareBridge(
     persistPath: string,
     username: string,
@@ -393,14 +326,12 @@ export class HomekitService implements ServicePlugin {
     const bridgeName = this.options.bridgeName ?? "TS-Home-Automation";
     const port = this.options.port ?? 47128;
 
-    // Configure HAP storage before creating the bridge so pairing data survives restarts.
     // Resolve to absolute path because node-persist resolves relative paths against
     // its own __dirname inside node_modules, which is often read-only in containers.
     modules.HAPStorage.setCustomStoragePath(persistPath);
 
-    // Load the accessory catalog before anything is bridged: catalogued accessories
-    // are seeded first, so the bridge advertises the accessory set HomeKit already
-    // knows — with the same identifiers — even before a device source enumerates.
+    // Load the catalog before anything is bridged so catalogued accessories are seeded
+    // first with the identifiers HomeKit already knows.
     this.catalog = new HomekitAccessoryCatalog(
       this.logger,
       join(persistPath, ACCESSORY_CATALOG_FILE_NAME),
@@ -408,15 +339,12 @@ export class HomekitService implements ServicePlugin {
     await this.catalog.load();
     this.catalogRestoredIds = new Set(this.catalog.entries().map((entry) => entry.qualifiedId));
 
-    // Diagnostics run before the bridge is created: reading HAP storage must not
-    // observe files this run is about to write.
+    // Diagnostics run before the bridge is created so they do not observe files this run writes.
     await this.logStartupDiagnostics(persistPath, username);
 
-    // Use the stable username (MAC address) as the UUID seed so the bridge
-    // identity survives renames and remains unique per bridge instance.
+    // Seed the UUID from the configured username (MAC) so bridge identity survives renames.
     this.bridge = new modules.Bridge(bridgeName, modules.uuid.generate(bridgeUuidSeed(username)));
-    // Identity durability: an accessory that is temporarily absent must never have
-    // its AID/IID mapping recycled to a different accessory.
+    // Identity durability: a temporarily absent accessory must never have its AID/IID recycled.
     this.bridge.disableUnusedIDPurge();
     this.publishTarget = { username, port };
 
@@ -431,34 +359,20 @@ export class HomekitService implements ServicePlugin {
     await catalogSource.start(this.createSink());
   }
 
-  /**
-   * Arms the bounded, unref'd fallback timer that publishes when `onEngineReady()`
-   * is never invoked, e.g. for an embedded or standalone service.
-   */
+  /** Arms the unref'd fallback timer that publishes when `onEngineReady()` is never invoked. */
   private armReadyFallback(): void {
-    // An embedded or standalone service never receives `onEngineReady()`; a
-    // bounded, unref'd timer keeps the bridge from staying dark without keeping
-    // the host process alive. It publishes through the same gates: a slow engine
-    // that has not started its device sources yet reports every source as not
-    // started, so the publication first waits for the engine's phase signal (the
-    // timer fires again at most `readyTimeoutMs` later), and an engine that has
-    // started its sources but not enumerated them yet is waited for as well.
-    // Publishing their partial inventory would make HomeKit drop the accessories
-    // it does not see. A standalone service never started an aggregate source, so
-    // there is no signal to await and the gate is satisfied on its first poll —
-    // the bridge still publishes at about `readyTimeoutMs`.
+    // Fallback publishes through the same device-sources/enumeration gates after
+    // `readyTimeoutMs` (unref'd; the standalone path has no engine signal).
     this.readyTimer = setTimeout(() => {
       this.readyTimer = null;
       if (this.deviceSourcesStarted) {
-        // A signal was supplied, so the engine was expected to notify readiness and
-        // did not: that is a genuine engine-readiness loss, worth a warning.
+        // A signal was supplied but never resolved: genuine engine-readiness loss.
         this.logger.warn(
           { timeoutMs: this.readyTimeoutMs },
           "Engine readiness was never signalled — publishing the HomeKit bridge on the fallback timer",
         );
       } else {
-        // No signal in the context: a standalone or embedded service, where the
-        // fallback is the documented, supported path rather than a fault.
+        // No signal: standalone or embedded service, where this is the supported path.
         this.logger.info(
           { timeoutMs: this.readyTimeoutMs },
           "No engine readiness signal is configured — publishing the HomeKit bridge on the fallback timer",
@@ -469,11 +383,7 @@ export class HomekitService implements ServicePlugin {
     this.readyTimer.unref?.();
   }
 
-  /**
-   * Schedules publication once the engine is ready. Returns promptly: the
-   * enumeration wait runs in the publish task, so engine readiness is never
-   * gated on an unavailable device source.
-   */
+  /** Clears the fallback timer and schedules publication; the enumeration wait runs in the task. */
   async onEngineReady(_ctx: CoreContext): Promise<void> {
     this.clearReadyTimer();
     void this.schedulePublish();
@@ -481,27 +391,23 @@ export class HomekitService implements ServicePlugin {
 
   async onStop(): Promise<void> {
     this.stopping = true;
-    // Wakes a publication waiting on the engine's phase signal; the task then sees
-    // `stopping` and returns instead of holding shutdown to the full bound.
+    // Wakes a publication waiting on the phase signal; it sees `stopping` and returns.
     this.signalStop?.();
     this.signalStop = null;
     this.clearReadyTimer();
 
-    // Flushed before teardown so a debounced write from this run is never lost on a
-    // graceful shutdown.
+    // Flushed before teardown so a debounced write from this run is not lost.
     await this.catalog?.flush();
 
     const bridge = this.bridge;
-    // Cleared before waiting so an in-flight publish task aborts instead of
-    // publishing during shutdown; the task re-checks both fields.
+    // Cleared before awaiting so an in-flight publish aborts instead of publishing.
     this.bridge = null;
 
     const publishTask = this.publishTask;
     if (publishTask) await publishTask;
 
     await this.stopSources();
-    // Sources can deliver a late notification while stopping; flush whatever that
-    // recorded before the catalog is dropped.
+    // Sources can deliver a late notification while stopping; flush before dropping the catalog.
     await this.catalog?.flush();
     this.accessories.clear();
     this.published = false;
@@ -517,19 +423,9 @@ export class HomekitService implements ServicePlugin {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Startup diagnostics
-  // ---------------------------------------------------------------------------
-
   /**
-   * Reports what the bridge's identity depends on, so a lost pairing is
-   * distinguishable from an accessory-identity problem: the absolute `persistPath`,
-   * whether the two HAP storage files are there, and how many controllers are paired.
-   *
-   * Only the paired-controller count is read out of `AccessoryInfo`; the PIN and the
-   * pairing keys in that file are never logged. A warn is emitted when HAP storage
-   * holds no accessory information while the catalog does, which means the persist
-   * path is not durable.
+   * Logs `persistPath`, HAP file presence, paired-controller count and catalog size only; PIN and pairing keys are never logged.
+   * Warns when HAP storage has no accessory info while the catalog is non-empty (persist path may not be durable).
    */
   private async logStartupDiagnostics(persistPath: string, username: string): Promise<void> {
     const names = hapStorageFileNames(username);
@@ -556,14 +452,9 @@ export class HomekitService implements ServicePlugin {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Publication
-  // ---------------------------------------------------------------------------
-
   /**
-   * Start publication unless one is already running or the bridge is already
-   * published, so the engine-ready path and the fallback timer publish exactly once.
-   * Both paths go through the same device-sources and enumeration gates.
+   * Starts publication once if none is running or already published; both paths share
+   * the same device-sources and enumeration gates.
    */
   private schedulePublish(): Promise<void> {
     if (this.published) return Promise.resolve();
@@ -572,8 +463,7 @@ export class HomekitService implements ServicePlugin {
 
     const task: Promise<void> = this.publishWhenReady()
       .catch((err: unknown) => {
-        // Both call sites fire-and-forget, and `onStop()` awaits this task, so it
-        // must never reject.
+        // Both call sites fire-and-forget and `onStop()` awaits this task: it must never reject.
         this.logger.error({ err }, "HomeKit publication task failed");
       })
       .finally(() => {
@@ -584,9 +474,8 @@ export class HomekitService implements ServicePlugin {
   }
 
   /**
-   * Wait for the device surface, re-enumerate it, then publish. Never rejects: a
-   * failed publication is logged, torn down, and leaves `running` false, because
-   * engine readiness must not depend on HomeKit.
+   * Waits for the device surface, re-enumerates it, then publishes. Never rejects:
+   * failures are logged and torn down so engine readiness never depends on HomeKit.
    */
   private async publishWhenReady(): Promise<void> {
     const bridge = this.bridge;
@@ -596,19 +485,15 @@ export class HomekitService implements ServicePlugin {
     let deviceSourcesWaitMs = 0;
     let enumerationWaitMs = 0;
     try {
-      // A slow engine has not started its device sources yet, so every source
-      // reports `started: false` and the enumeration gate below is trivially
-      // satisfied — publishing a partial accessory set and letting HomeKit drop
-      // the accessories it does not see. Wait for the engine's phase signal first.
+      // A slow engine reports every source as not started, trivially satisfying the
+      // enumeration gate; wait for its phase signal before enumerating.
       deviceSourcesWaitMs = await this.waitForDeviceSources();
       if (this.stopping || this.bridge !== bridge) return;
 
       enumerationWaitMs = await this.waitForEnumeration();
       if (this.stopping || this.bridge !== bridge) return;
 
-      // Devices whose inventory is populated inside a source's `start()` are never
-      // announced through the change subscription, so re-enumerate right before
-      // publishing and add anything still missing.
+      // Re-enumerate right before publishing to catch devices populated during `start()`.
       this.catalogSource?.refresh();
 
       await bridge.publish({
@@ -630,12 +515,9 @@ export class HomekitService implements ServicePlugin {
     if (this.stopping || this.bridge !== bridge) return;
 
     this.published = true;
-    // Captured before pruning, so the log describes what was published rather than
-    // what pruning left behind.
+    // Captured before pruning so the log describes what was published.
     const accessories = this.accessories.size;
-    // Diagnostics and pruning read the device surface, whose `list()` is not guarded
-    // by `AggregateDeviceSource`; a throwing source must not turn a successful
-    // publication into a rejected task or break shutdown.
+    // Diagnostics and pruning must not fail the published bridge or break shutdown.
     try {
       const restoredFromCatalog = this.countRestoredFromCatalog();
       this.pruneAccessoryCatalog();
@@ -659,10 +541,7 @@ export class HomekitService implements ServicePlugin {
     }
   }
 
-  /**
-   * How many bridged accessories came from the persisted catalog rather than a live
-   * enumeration: catalogued when it was loaded, and still not visible to any source.
-   */
+  /** Accessories restored from the catalog that no live source reports. */
   private countRestoredFromCatalog(): number {
     const live = new Set(this.devices.listVisible().map((descriptor) => descriptor.qualifiedId));
     let restored = 0;
@@ -679,18 +558,11 @@ export class HomekitService implements ServicePlugin {
       .filter((source) => source.available && source.started && !source.hasEnumerated);
   }
 
-  /** Ids of the available, started sources that have not enumerated this run. */
   private pendingSourceIds(): string[] {
     return this.pendingSources().map((source) => source.id);
   }
 
-  /**
-   * Name the sources the gate is not waiting on because they never started, so the
-   * exclusion is observable rather than silently satisfied. In-engine this reports a
-   * source whose `start()` threw — the aggregate logs it as an error and omits it.
-   * A standalone or embedded service that never started its aggregate reports every
-   * source.
-   */
+  /** Reports sources the gate excludes because they never started, making the exclusion observable. */
   private logNotStartedSources(): void {
     const notStarted = this.devices
       .sources()
@@ -704,16 +576,8 @@ export class HomekitService implements ServicePlugin {
   }
 
   /**
-   * Wait until the engine has started every device source, bounded by
-   * `readyTimeoutMs`. Returns at once when the context carried no signal — a
-   * standalone or embedded service has no engine phase to await, and its
-   * aggregate was never started, so there is nothing to wait for.
-   *
-   * The wait also ends on `onStop()`, so shutdown never blocks on a slow engine,
-   * and on the bound, so a signal that never resolves cannot leave the bridge
-   * permanently dark.
-   *
-   * @returns the time spent waiting, in ms.
+   * Waits for the engine's device-sources-started signal, bounded by `readyTimeoutMs`
+   * and aborted by `onStop()`; returns elapsed ms (0 when no signal was supplied).
    */
   private async waitForDeviceSources(): Promise<number> {
     const signal = this.deviceSourcesStarted;
@@ -726,8 +590,7 @@ export class HomekitService implements ServicePlugin {
       timer.unref?.();
     });
 
-    // A rejected signal is treated as settled: it must not hold publication any
-    // longer than the bound would.
+    // A rejected signal counts as settled rather than holding publication past the bound.
     const settled = signal.then(
       () => "started" as const,
       () => "started" as const,
@@ -753,13 +616,8 @@ export class HomekitService implements ServicePlugin {
   }
 
   /**
-   * Poll `devices.sources()` until every available, started source has enumerated,
-   * or `readyTimeoutMs` elapses. Unavailable sources are ignored: they have nothing
-   * to contribute this run. So are sources the aggregate never started: a source
-   * that threw during `start()` can never enumerate, so waiting for it would only
-   * burn the whole timeout and then name it in a warning no operator can act on.
-   *
-   * @returns the time spent waiting, in ms.
+   * Polls `devices.sources()` until every available, started source enumerates or
+   * `readyTimeoutMs` elapses; unavailable and unstarted sources are excluded.
    */
   private async waitForEnumeration(): Promise<number> {
     const startedAt = Date.now();
@@ -794,12 +652,8 @@ export class HomekitService implements ServicePlugin {
   }
 
   /**
-   * Prune catalog entries confirmed absent by an enumerated source and aged out past
-   * `accessoryRetentionDays`, then unbridge their accessories.
-   *
-   * Runs once, immediately after publication: an enumeration gap during a run must
-   * never delete a catalog entry, and an unavailable or unstarted source's entries
-   * are never pruned because its silence is not evidence of absence.
+   * Prunes catalog entries confirmed absent by an enumerated source past `accessoryRetentionDays`,
+   * once after publication; entries of unavailable or unstarted sources are never pruned.
    */
   private pruneAccessoryCatalog(): void {
     const catalog = this.catalog;
@@ -826,15 +680,7 @@ export class HomekitService implements ServicePlugin {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Internal source management
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Constructs the single {@link DeviceCatalogSource}. Lazily imports the
-   * descriptor factory and source class so their top-level `hap-nodejs`
-   * import is only evaluated once the bridge starts.
-   */
+  /** Constructs the single device-catalog source, lazily importing its HAP-dependent modules. */
   private async buildCatalogSource(): Promise<DeviceCatalogSource> {
     const { createAccessoryFromDescriptor } = await import("./homekit-descriptor-factory.js");
     const { DeviceCatalogSource: SourceCtor } = await import(
@@ -849,10 +695,7 @@ export class HomekitService implements ServicePlugin {
     );
   }
 
-  /**
-   * Stop every started accessory source and reset bridge state after a failed
-   * publication, so no poll interval or registry listener outlives the failure.
-   */
+  /** Stops started sources and resets bridge state after a failed publication. */
   private async teardownStartedSources(): Promise<void> {
     await this.stopSources();
     this.accessories.clear();
@@ -874,10 +717,7 @@ export class HomekitService implements ServicePlugin {
     this.catalogSource = null;
   }
 
-  /**
-   * Creates the {@link AccessorySink} that bridges accessories added by the
-   * source onto the HAP bridge, keyed by qualified id.
-   */
+  /** Creates the sink that bridges added accessories onto the HAP bridge. */
   private createSink(): AccessorySink {
     return {
       add: (id, accessory) => {
