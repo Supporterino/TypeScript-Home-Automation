@@ -150,7 +150,8 @@ describe("wireStateEvents", () => {
     );
   });
 
-  it("installs the state event wiring eagerly when the engine is created", () => {
+  it("The engine installs the state event wiring eagerly when created", () => {
+    // scenario: The engine installs the state event wiring eagerly when created
     const engine = createEngine({
       automationsDir: new URL("./fixtures/empty", import.meta.url).pathname,
       logger,

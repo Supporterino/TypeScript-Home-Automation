@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { NotificationService } from "@ts-ha/shared/types/notification";
 import type { WeatherService } from "@ts-ha/shared/types/weather";
 import pino, { type Logger } from "pino";
@@ -484,6 +485,21 @@ describe("buildEngineWiring", () => {
       "HTTP server disabled (HTTP_PORT=0) — health probes and webhook triggers unavailable",
     ]);
   });
+
+  it("The existing engine suite passes unchanged", () => {
+    // scenario: The existing engine suite passes unchanged
+    const result = Bun.spawnSync({
+      cmd: [process.execPath, "test", "tests/engine.test.ts", "--conditions=development"],
+      cwd: resolve(import.meta.dir, ".."),
+      env: { ...process.env },
+    });
+    const stdout = new TextDecoder().decode(result.stdout);
+    const stderr = new TextDecoder().decode(result.stderr);
+    const output = `${stdout}\n${stderr}`;
+
+    expect(result.exitCode, output).toBe(0);
+    expect(output).toContain("0 fail");
+  }, 30_000);
 
   it("Public exports and type-only imports are preserved", () => {
     // scenario: Public exports and type-only imports are preserved
