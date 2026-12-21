@@ -172,16 +172,25 @@ describe("wireStateEvents", () => {
   });
 
   it("delegates the engine's state event mapping to the helper", () => {
-    const source = readFileSync(new URL("../src/engine.ts", import.meta.url), "utf8");
+    const wiringSource = readFileSync(new URL("../src/engine-wiring.ts", import.meta.url), "utf8");
+    const engineSource = readFileSync(new URL("../src/engine.ts", import.meta.url), "utf8");
     const call = "wireStateEvents(stateManager, eventBus);";
+    const mappingSymbols = [
+      "AUTOMATION_ENABLED_PREFIX",
+      "ROOM_PREFIX",
+      "ROOM_ASSIGNMENT_PREFIX",
+      "WALL_PREFIX",
+      "isReservedStateKey",
+      "onAnyChange",
+    ];
 
-    expect(source.split(call)).toHaveLength(2);
-    expect(source.indexOf(call)).toBeLessThan(source.indexOf("let lastReadiness"));
-    expect(source).not.toContain("AUTOMATION_ENABLED_PREFIX");
-    expect(source).not.toContain("ROOM_PREFIX");
-    expect(source).not.toContain("ROOM_ASSIGNMENT_PREFIX");
-    expect(source).not.toContain("WALL_PREFIX");
-    expect(source).not.toContain("isReservedStateKey");
-    expect(source).not.toContain("onAnyChange");
+    expect(wiringSource.split(call)).toHaveLength(2);
+    for (const symbol of mappingSymbols) {
+      expect(wiringSource).not.toContain(symbol);
+    }
+    expect(engineSource).not.toContain("wireStateEvents");
+    for (const symbol of mappingSymbols) {
+      expect(engineSource).not.toContain(symbol);
+    }
   });
 });
