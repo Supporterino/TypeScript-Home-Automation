@@ -2,21 +2,14 @@ import type { IkeaRodretAction } from "@ts-ha/shared/types";
 import { Automation, type Trigger, type TriggerContext } from "../automation.js";
 
 /**
- * Abstract base class for automations driven by an IKEA RODRET dimmer (E2201).
- * Subclasses set `remoteName` and override only the action handlers they need; unhandled
- * actions are a no-op.
+ * Abstract base for IKEA RODRET dimmer automations (E2201). Subclasses set `remoteName` and
+ * override only the action handlers they need; unhandled actions are a no-op.
  */
 export abstract class IkeaRodretAutomation extends Automation {
-  /**
-   * Zigbee2MQTT friendly name of the RODRET dimmer.
-   * Override this in your subclass.
-   */
+  /** Zigbee2MQTT friendly name of the RODRET dimmer; override in your subclass. */
   protected abstract readonly remoteName: string;
 
-  /**
-   * Triggers are computed via getter so the subclass's `remoteName`
-   * is available (abstract properties aren't set during super construction).
-   */
+  // Getter so the subclass's `remoteName` is available (abstract properties aren't set in super).
   get triggers(): Trigger[] {
     return [
       {
@@ -48,16 +41,10 @@ export abstract class IkeaRodretAutomation extends Automation {
     }
   }
 
-  // ---- Button handlers ----
-
-  /** Called when the top button is pressed. Override to handle. */
+  // Top/bottom: on, off, brightness move up/down, stop.
   protected async onOn(): Promise<void> {}
-  /** Called when the bottom button is pressed. Override to handle. */
   protected async onOff(): Promise<void> {}
-  /** Called when the top button is held. Override to handle. */
   protected async onBrightnessMoveUp(): Promise<void> {}
-  /** Called when the bottom button is held. Override to handle. */
   protected async onBrightnessMoveDown(): Promise<void> {}
-  /** Called when a button is released after hold. Override to handle. */
   protected async onBrightnessStop(): Promise<void> {}
 }

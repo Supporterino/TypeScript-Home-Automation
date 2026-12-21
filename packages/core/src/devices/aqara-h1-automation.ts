@@ -2,21 +2,14 @@ import type { AqaraRemoteSwitchH1Action } from "@ts-ha/shared/types";
 import { Automation, type Trigger, type TriggerContext } from "../automation.js";
 
 /**
- * Abstract base class for automations driven by an Aqara Wireless Remote Switch H1
- * (WXKG15LM / WRS-R02). Subclasses set `remoteName` and override only the action
- * handlers they need; unhandled actions are a no-op.
+ * Abstract base for Aqara H1 remote automations (WXKG15LM / WRS-R02). Subclasses set
+ * `remoteName` and override only the action handlers they need; unhandled actions are a no-op.
  */
 export abstract class AqaraH1Automation extends Automation {
-  /**
-   * Zigbee2MQTT friendly name of the Aqara H1 remote.
-   * Override this in your subclass.
-   */
+  /** Zigbee2MQTT friendly name of the Aqara H1 remote; override in your subclass. */
   protected abstract readonly remoteName: string;
 
-  /**
-   * Triggers are computed via getter so the subclass's `remoteName`
-   * is available (abstract properties aren't set during super construction).
-   */
+  // Getter so the subclass's `remoteName` is available (abstract properties aren't set in super).
   get triggers(): Trigger[] {
     return [
       {
@@ -62,36 +55,17 @@ export abstract class AqaraH1Automation extends Automation {
     }
   }
 
-  // ---- Left button handlers ----
-
-  /** Called on single tap of the left button. Override to handle. */
+  // Left/right/both buttons: single, double, triple tap and hold handlers; override as needed.
   protected async onSingleLeft(): Promise<void> {}
-  /** Called on double tap of the left button. Override to handle. */
   protected async onDoubleLeft(): Promise<void> {}
-  /** Called on triple tap of the left button. Override to handle. */
   protected async onTripleLeft(): Promise<void> {}
-  /** Called when the left button is held. Override to handle. */
   protected async onHoldLeft(): Promise<void> {}
-
-  // ---- Right button handlers ----
-
-  /** Called on single tap of the right button. Override to handle. */
   protected async onSingleRight(): Promise<void> {}
-  /** Called on double tap of the right button. Override to handle. */
   protected async onDoubleRight(): Promise<void> {}
-  /** Called on triple tap of the right button. Override to handle. */
   protected async onTripleRight(): Promise<void> {}
-  /** Called when the right button is held. Override to handle. */
   protected async onHoldRight(): Promise<void> {}
-
-  // ---- Both buttons handlers ----
-
-  /** Called on single tap of both buttons. Override to handle. */
   protected async onSingleBoth(): Promise<void> {}
-  /** Called on double tap of both buttons. Override to handle. */
   protected async onDoubleBoth(): Promise<void> {}
-  /** Called on triple tap of both buttons. Override to handle. */
   protected async onTripleBoth(): Promise<void> {}
-  /** Called when both buttons are held. Override to handle. */
   protected async onHoldBoth(): Promise<void> {}
 }
