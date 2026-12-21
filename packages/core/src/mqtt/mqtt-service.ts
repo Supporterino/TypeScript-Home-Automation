@@ -11,18 +11,13 @@ export type MqttMessageHandler = (
 /** Callback for MQTT broker connection state changes. See `MqttService.onConnectionChange`. */
 export type ConnectionChangeHandler = (connected: boolean) => void;
 
-/**
- * A subscription to an exact (non-wildcard) topic.
- */
+/** A subscription to an exact (non-wildcard) topic. */
 interface ExactSubscription {
   topic: string;
   handler: MqttMessageHandler;
 }
 
-/**
- * A subscription to a wildcard pattern (contains + or #).
- * The pattern is pre-split at subscribe time for faster matching.
- */
+/** A subscription to a wildcard pattern, pre-split at subscribe time for faster matching. */
 interface WildcardSubscription {
   topic: string;
   patternParts: string[];
@@ -30,9 +25,8 @@ interface WildcardSubscription {
 }
 
 /**
- * MQTT client wrapper with optimized message dispatch: exact topics are indexed in a
- * Map for O(1) lookup, wildcard patterns are pre-split and iterated, and JSON parsing is
- * deferred until at least one handler matches.
+ * MQTT client wrapper with optimized dispatch: exact topics indexed in a Map, pre-split
+ * wildcard patterns, and JSON parsing deferred until a handler matches.
  */
 export class MqttService {
   private client: MqttClient | null = null;
@@ -40,11 +34,11 @@ export class MqttService {
   /** Whether this client instance has fired its first `connect` event. */
   private hasConnectedOnce = false;
 
-  /** Exact topic → handlers (O(1) lookup). */
+  /** Exact topic → handlers. */
   private readonly exactHandlers: Map<string, ExactSubscription[]> = new Map();
   /** Wildcard subscriptions (linear scan, pre-split patterns). */
   private readonly wildcardHandlers: WildcardSubscription[] = [];
-  /** All subscription topics (for re-subscribe on reconnect + broker unsubscribe logic). */
+  /** All subscription topics and reference counts (resubscribe + broker unsubscribe). */
   private readonly allTopics: Map<string, number> = new Map();
   /** Listeners notified when the broker connection state changes. */
   private readonly connectionChangeListeners: Set<ConnectionChangeHandler> = new Set();
@@ -55,9 +49,8 @@ export class MqttService {
   }
 
   /**
-   * Subscribe to broker connection state changes (connected on `connect`,
-   * disconnected on `offline`). Used to drive the event stream's readiness
-   * category. Returns an unsubscribe function.
+   * Subscribe to broker connection state changes (notified on transitions); returns an
+   * unsubscribe function.
    */
   onConnectionChange(handler: ConnectionChangeHandler): () => void {
     this.connectionChangeListeners.add(handler);
@@ -92,21 +85,20 @@ export class MqttService {
       connectTimeout: 10000,
     };
 
-    // Add credentials if configured
+    // Credentials go only into client options and are never logged.
     if (this.config.mqtt.username) {
       options.username = this.config.mqtt.username;
       options.password = this.config.mqtt.password || undefined;
       this.logger.debug("MQTT authentication enabled");
     }
 
-    // A fresh client instance — treat the next connect as the first.
+    // Fresh client per connect() resets first-connect tracking.
     this.hasConnectedOnce = false;
 
     return new Promise((resolve, reject) => {
       this.client = mqtt.connect(url, options);
 
-      // Single connect handler: resubscribe exactly once per connect event and
-      // distinguish the initial connection from a subsequent reconnection.
+      // One connect handler resubscribes all topics; initial connect resolves, reconnect logs.
       this.client.on("connect", () => {
         const wasConnected = this.connected;
         this.connected = true;
@@ -128,8 +120,7 @@ export class MqttService {
       this.client.on("error", (err) => {
         this.logger.error({ err }, "MQTT connection error");
         if (!this.connected) {
-          // Tear down the zombie client so no background auto-reconnect loop
-          // survives a rejected initial connect(). Guard against double-end.
+          // Tear down the zombie client so no background reconnect survives a rejected connect().
           const client = this.client;
           if (client) {
             this.client = null;
@@ -168,7 +159,7 @@ export class MqttService {
       }
     }
 
-    // Track topic reference count for broker subscription management
+    // Reference count drives broker subscribe/unsubscribe only while connected.
     const count = this.allTopics.get(topic) ?? 0;
     this.allTopics.set(topic, count + 1);
 
@@ -198,7 +189,6 @@ export class MqttService {
       }
     }
 
-    // Decrement reference count
     const count = this.allTopics.get(topic) ?? 0;
     if (count <= 1) {
       this.allTopics.delete(topic);
@@ -227,18 +217,13 @@ export class MqttService {
     });
   }
 
-  /**
-   * Publish a command to a Zigbee2MQTT device.
-   * Convenience method that prepends the configured prefix and appends /set.
-   */
+  /** Publish a command to `${zigbee2mqttPrefix}/${friendlyName}/set`. */
   publishToDevice(friendlyName: string, payload: Record<string, unknown>): void {
     const topic = `${this.config.zigbee2mqttPrefix}/${friendlyName}/set`;
     this.publish(topic, payload);
   }
 
-  /**
-   * Build a full Zigbee2MQTT topic for a device friendly name.
-   */
+  /** Build the Zigbee2MQTT topic `${zigbee2mqttPrefix}/${friendlyName}` for a device. */
   deviceTopic(friendlyName: string): string {
     return `${this.config.zigbee2mqttPrefix}/${friendlyName}`;
   }
@@ -252,13 +237,9 @@ export class MqttService {
     }
   }
 
-  // -------------------------------------------------------------------------
-  // Internal
-  // -------------------------------------------------------------------------
-
   /** Dispatch an incoming MQTT message to matching handlers. */
   private dispatch(topic: string, message: Buffer): void {
-    // Collect matching handlers before parsing
+    // Collect matching exact + wildcard handlers before parsing.
     const exactSubs = this.exactHandlers.get(topic);
     const wildcardMatches: WildcardSubscription[] = [];
 
@@ -268,11 +249,11 @@ export class MqttService {
       }
     }
 
-    // No matches — skip JSON parsing entirely
+    // No matches — skip JSON parsing entirely.
     const hasExact = exactSubs && exactSubs.length > 0;
     if (!hasExact && wildcardMatches.length === 0) return;
 
-    // Lazy parse: only when we have handlers to call
+    // Lazy parse once a handler matched; invalid JSON falls back to { raw: message.toString() }.
     let payload: Record<string, unknown>;
     try {
       payload = JSON.parse(message.toString());
@@ -282,7 +263,7 @@ export class MqttService {
 
     this.logger.debug({ topic }, "MQTT message dispatched");
 
-    // Dispatch to exact handlers
+    // Async handler rejections are caught and logged.
     if (exactSubs) {
       for (const sub of exactSubs) {
         try {
@@ -298,7 +279,6 @@ export class MqttService {
       }
     }
 
-    // Dispatch to wildcard handlers
     for (const sub of wildcardMatches) {
       try {
         const result = sub.handler(topic, payload);
@@ -316,9 +296,7 @@ export class MqttService {
     }
   }
 
-  /**
-   * Re-subscribe to all registered topics after a (re)connection.
-   */
+  /** Re-subscribe all tracked topics after a (re)connection. */
   private resubscribeAll(): void {
     for (const topic of this.allTopics.keys()) {
       this.client?.subscribe(topic, (err) => {

@@ -11,20 +11,18 @@ import { type JsonFileSnapshot, JsonFileStore } from "../state/json-persistence.
 import { mapZ2MExposes } from "./z2m-mapper.js";
 
 /**
- * Persistence options for the `DeviceRegistry`: when `persist` is true, the device list
- * and last-known states are saved on shutdown and restored as a cold-start seed.
+ * Persistence options for `DeviceRegistry`: persist the device list and states as a
+ * cold-start seed.
  */
 export interface DeviceRegistryPersistenceOptions {
   /**
-   * Whether to persist the device list and state on shutdown and restore on startup.
-   *
+   * Persist the device list and state on shutdown and restore on startup.
    * @default true
    */
   persist?: boolean;
 
   /**
-   * Path to the JSON file for device registry persistence; used when `persist` is true.
-   *
+   * JSON file path used when `persist` is true.
    * @default "./device-registry.json"
    */
   filePath?: string;
@@ -42,8 +40,8 @@ export type DeviceRemovedHandler = (device: ZigbeeDevice) => void;
 export type GroupsChangedHandler = () => void;
 
 /**
- * Human-readable name mappings for Zigbee2MQTT devices: an explicit per-device map plus
- * a fallback transform.
+ * Human-readable name mappings for Zigbee2MQTT devices: per-device overrides plus a
+ * fallback transform.
  */
 export interface DeviceNiceNames {
   /** Per-device overrides: `friendly_name` → display name. */
@@ -55,7 +53,7 @@ export interface DeviceNiceNames {
 
 /**
  * Discovers Zigbee2MQTT devices and tracks their state, subscribing to `bridge/devices`
- * and `bridge/event`. Device state updates are merged onto the previously-known state.
+ * and `bridge/event`; state updates merge onto the previously-known state.
  */
 export class DeviceRegistry {
   /** Keyed by `friendly_name`. */
@@ -91,10 +89,7 @@ export class DeviceRegistry {
   /** Handlers fired when a device is removed from the registry. */
   private readonly deviceRemovedHandlers: Set<DeviceRemovedHandler> = new Set();
 
-  /**
-   * Active per-device MQTT handlers, keyed by `friendly_name`.
-   * Stored so they can be passed to `mqtt.unsubscribe()` during cleanup.
-   */
+  /** Active per-device MQTT handlers keyed by `friendly_name`, kept for unsubscribe. */
   private readonly mqttDeviceHandlers: Map<string, MqttMessageHandler> = new Map();
 
   /** Handler for the `bridge/devices` topic — stored for unsubscribe. */
@@ -107,6 +102,10 @@ export class DeviceRegistry {
   private bridgeEventHandler: MqttMessageHandler | null = null;
 
   private readonly filePath: string;
+  /**
+   * Shared persistence helper owns timer/chain/atomic write/logs; explicit `save()` only,
+   * with no local debounce/flush lifecycle.
+   */
   private readonly persistence: JsonFileStore;
 
   /** Counts recorded by the last `serialize()`, reported on a successful write. */
@@ -144,38 +143,29 @@ export class DeviceRegistry {
     });
   }
 
-  // ---------------------------------------------------------------------------
-  // Lifecycle
-  // ---------------------------------------------------------------------------
-
   /**
-   * Restore persisted device list and state from disk (if persistence is enabled),
-   * recovering from the `.bak` backup when the primary is missing or corrupt. Must be
-   * called before `start()` so that the registry is seeded before MQTT subscriptions
-   * fire. Incoming MQTT data always wins over persisted data.
+   * Restore persisted devices, states, and groups (`.bak` recovery); load before `start()`
+   * so the registry is seeded before MQTT subscriptions. Incoming MQTT data wins over it.
    */
   async load(): Promise<void> {
     await this.persistence.load();
   }
 
   /**
-   * Load a parsed snapshot: last-known states first, then groups, then device metadata
-   * with per-device MQTT subscriptions. A wrong-typed top-level field throws so the
-   * caller falls back to the backup; malformed entries inside well-typed fields are
-   * skipped with a warning so one bad record cannot discard the rest of the snapshot.
+   * Load a snapshot: validate top-level field types first, then restore states → groups
+   * → device metadata + subscriptions so handlers see restored state.
    */
   private restore(parsed: Record<string, unknown>, file: string): void {
     if (!isPlainObject(parsed)) {
       throw new Error("Device registry snapshot is not an object");
     }
 
-    // Validate every top-level field before applying anything: a structurally invalid
-    // snapshot is recoverable from `.bak`, and throwing here cannot leave a half-applied
-    // primary that the backup apply would merge into.
+    // Validate top-level types first: invalid snapshots throw to `.bak`, never half-applying.
     const states = snapshotObjectField(parsed.states, "states");
     const groups = snapshotArrayField(parsed.groups, "groups");
     const devices = snapshotObjectField(parsed.devices, "devices");
 
+    // Malformed entries are skipped with a warning so one bad record keeps the rest.
     if (states !== undefined) {
       for (const [name, state] of Object.entries(states)) {
         if (!isPlainObject(state)) {
@@ -189,8 +179,7 @@ export class DeviceRegistry {
       }
     }
 
-    // Restore tracked groups; a snapshot without a `groups` key loads as an empty list.
-    // Members are filtered individually so one bad member cannot discard its group.
+    // A snapshot without `groups` loads empty; malformed members are skipped with a warning.
     if (groups !== undefined) {
       for (const candidate of groups) {
         if (!isPersistedGroup(candidate)) {
@@ -215,12 +204,10 @@ export class DeviceRegistry {
       }
     }
 
-    // Restore device metadata and register per-device MQTT subscriptions.
-    // Coordinator is never persisted, but guard anyway.
-    // We do this after states so that if a state handler fires immediately
-    // on subscription it already has the restored state to merge into.
+    // Coordinator is never persisted; guard anyway.
     if (devices !== undefined) {
       const prefix = this.config.zigbee2mqttPrefix;
+      // Devices restore after states so immediate subscription handlers see restored state.
       for (const candidate of Object.values(devices)) {
         if (!isPersistedDevice(candidate)) {
           this.logger.warn(
@@ -239,8 +226,7 @@ export class DeviceRegistry {
         const handler: MqttMessageHandler = (_topic, payload) => {
           this.handleDeviceState(friendly_name, payload);
         };
-        // Register the handler before subscribing so a throwing subscribe cannot leave a
-        // live handler in MqttService that stop() has no record of.
+        // Register the handler before subscribing so a failed subscribe cannot leak it.
         this.mqttDeviceHandlers.set(friendly_name, handler);
         try {
           this.mqtt.subscribe(topic, handler);
@@ -254,8 +240,7 @@ export class DeviceRegistry {
               "Failed to unsubscribe after a failed restore subscription",
             );
           }
-          // A subscription failure must not be mistaken for snapshot corruption by the
-          // persistence helper — log it and keep the remaining devices.
+          // A subscribe failure is logged, not treated as snapshot corruption; keep the rest.
           this.logger.error(
             { err, friendlyName: friendly_name },
             "Failed to subscribe to restored device topic",
@@ -270,19 +255,14 @@ export class DeviceRegistry {
     );
   }
 
-  /**
-   * Persist the current device list and state to disk (if persistence is enabled).
-   * Called by the engine before `stop()` on shutdown.
-   */
+  /** Persist the device list and state; called by the engine before `stop()` on shutdown. */
   async save(): Promise<void> {
     await this.persistence.save();
   }
 
   /** Build the snapshot the persistence helper writes, skipping unserializable entries. */
   private serialize(): JsonFileSnapshot {
-    // Serialize each entry individually so one bad value cannot abort the
-    // entire save — unserializable entries are skipped and logged. Building the
-    // maps from entries keeps a `__proto__` key an own data property.
+    // Serialize each entry individually so one bad value cannot abort the save.
     const deviceEntries: [string, ZigbeeDevice][] = [];
     for (const [name, device] of this.devices) {
       try {
@@ -295,6 +275,7 @@ export class DeviceRegistry {
         );
       }
     }
+    // Object.fromEntries keeps a `__proto__` key an own data property.
     const devicesObj = Object.fromEntries(deviceEntries);
 
     const stateEntries: [string, Record<string, unknown>][] = [];
@@ -330,7 +311,6 @@ export class DeviceRegistry {
       groups: groupsArr.length,
     };
 
-    // Every surviving entry serialized individually, so this cannot throw.
     const contents = JSON.stringify(
       { devices: devicesObj, states: statesObj, groups: groupsArr },
       null,
@@ -344,25 +324,22 @@ export class DeviceRegistry {
   }
 
   /**
-   * Subscribe to bridge topics and begin tracking devices.
-   * Must be called after the MQTT client is connected.
+   * Subscribe to `{zigbee2mqttPrefix}/bridge/*` membership topics using the configured
+   * prefix; call after the MQTT client connects.
    */
   start(): void {
     const prefix = this.config.zigbee2mqttPrefix;
 
-    // Subscribe to the retained device list
     this.bridgeDevicesHandler = (_topic, payload) => {
       this.handleBridgeDevices(payload as unknown as ZigbeeDevice[]);
     };
     this.mqtt.subscribe(`${prefix}/bridge/devices`, this.bridgeDevicesHandler);
 
-    // Subscribe to the retained group list
     this.bridgeGroupsHandler = (_topic, payload) => {
       this.handleBridgeGroups(payload as unknown as ZigbeeGroup[]);
     };
     this.mqtt.subscribe(`${prefix}/bridge/groups`, this.bridgeGroupsHandler);
 
-    // Subscribe to real-time join/leave events
     this.bridgeEventHandler = (_topic, payload) => {
       this.handleBridgeEvent(payload as unknown as BridgeEventPayload);
     };
@@ -371,9 +348,7 @@ export class DeviceRegistry {
     this.logger.info("Device registry started");
   }
 
-  /**
-   * Unsubscribe all topics and clear internal state.
-   */
+  /** Unsubscribe all topics and clear internal state. */
   stop(): void {
     const prefix = this.config.zigbee2mqttPrefix;
 
@@ -392,7 +367,6 @@ export class DeviceRegistry {
       this.bridgeEventHandler = null;
     }
 
-    // Unsubscribe all per-device topics
     for (const [friendlyName, handler] of this.mqttDeviceHandlers) {
       this.mqtt.unsubscribe(`${prefix}/${friendlyName}`, handler);
     }
@@ -401,17 +375,12 @@ export class DeviceRegistry {
     this.devices.clear();
     this.deviceStates.clear();
     this.groups.clear();
-    // A stopped registry holds nothing authoritative; a later empty list after restart
-    // must not be mistaken for an enumeration of the pre-stop state.
+    // A stopped registry is not authoritative; a later empty list is not a pre-stop enumeration.
     this.deviceListReceived = false;
     this.groupListReceived = false;
 
     this.logger.info("Device registry stopped");
   }
-
-  // ---------------------------------------------------------------------------
-  // Discovery API
-  // ---------------------------------------------------------------------------
 
   /** Return all tracked non-coordinator devices. */
   getDevices(): ZigbeeDevice[] {
@@ -419,16 +388,16 @@ export class DeviceRegistry {
   }
 
   /**
-   * Whether an authoritative `bridge/devices` array has arrived since `start()`. A
-   * restored snapshot is a seed, not an enumeration, so it does not set this.
+   * Whether an authoritative `bridge/devices` array has arrived since `start()`;
+   * a restored snapshot is a seed, not an enumeration, so it does not set this.
    */
   get hasReceivedDeviceList(): boolean {
     return this.deviceListReceived;
   }
 
   /**
-   * Whether an authoritative `bridge/groups` array has arrived since `start()`. A
-   * restored snapshot is a seed, not an enumeration, so it does not set this.
+   * Whether an authoritative `bridge/groups` array has arrived since `start()`;
+   * a restored snapshot is a seed, not an enumeration, so it does not set this.
    */
   get hasReceivedGroupList(): boolean {
     return this.groupListReceived;
@@ -466,7 +435,7 @@ export class DeviceRegistry {
 
   /**
    * Register a handler that fires once per applied `bridge/devices` payload, after the
-   * whole list — removals, additions, and their notifications — has been processed.
+   * whole list (removals, additions, notifications) has been processed.
    */
   onDeviceListApplied(handler: () => void): void {
     this.deviceListAppliedHandlers.add(handler);
@@ -479,7 +448,7 @@ export class DeviceRegistry {
 
   /**
    * Register a handler that fires once per applied `bridge/groups` payload, after the
-   * tracked set has been updated and the groups-changed handlers have run.
+   * tracked set is updated and groups-changed handlers have run.
    */
   onGroupListApplied(handler: () => void): void {
     this.groupListAppliedHandlers.add(handler);
@@ -491,8 +460,8 @@ export class DeviceRegistry {
   }
 
   /**
-   * Return a human-readable display name for `friendly_name` (per-device entry, then
-   * transform, else the raw name); works before the device is seen on the network.
+   * Return a display name (per-device entry, then transform, else raw name); works
+   * before the device is seen on the network.
    */
   getNiceName(friendlyName: string): string {
     return (
@@ -502,21 +471,14 @@ export class DeviceRegistry {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // State API
-  // ---------------------------------------------------------------------------
-
-  /**
-   * Return the last-known merged state for a device, or `undefined` if no
-   * state has been received yet.
-   */
+  /** Return the last-known merged state for a device, or `undefined` if none yet. */
   getDeviceState(friendlyName: string): Record<string, unknown> | undefined {
     return this.deviceStates.get(friendlyName);
   }
 
   /**
-   * Register a handler that fires whenever a device's state changes.
-   * The handler receives the **full merged** new state and the previous state.
+   * Register a handler fired on state change with the full merged state and previous
+   * state.
    */
   onDeviceStateChange(friendlyName: string, handler: DeviceStateChangeHandler): void {
     let handlers = this.stateHandlers.get(friendlyName);
@@ -531,10 +493,6 @@ export class DeviceRegistry {
   offDeviceStateChange(friendlyName: string, handler: DeviceStateChangeHandler): void {
     this.stateHandlers.get(friendlyName)?.delete(handler);
   }
-
-  // ---------------------------------------------------------------------------
-  // Device list change listeners
-  // ---------------------------------------------------------------------------
 
   /** Register a handler called whenever a new device is added to the registry. */
   onDeviceAdded(handler: DeviceAddedHandler): void {
@@ -556,14 +514,9 @@ export class DeviceRegistry {
     this.deviceRemovedHandlers.delete(handler);
   }
 
-  // ---------------------------------------------------------------------------
-  // Internal
-  // ---------------------------------------------------------------------------
-
   /**
-   * Map a device's `definition.exposes` from the raw Zigbee2MQTT shape into the
-   * source-neutral capability vocabulary, returning a new object and leaving the input
-   * untouched.
+   * Map a device's raw Zigbee2MQTT `exposes` into the capability vocabulary, returning
+   * a new object and leaving the input untouched.
    */
   private mapExposes(device: ZigbeeDevice): ZigbeeDevice {
     if (!device.definition) return device;
@@ -577,9 +530,8 @@ export class DeviceRegistry {
   }
 
   /**
-   * Handle a payload from `{prefix}/bridge/devices`.
-   * Diffs the incoming list against the current registry and subscribes /
-   * unsubscribes per-device topics as needed.
+   * Handle a `{prefix}/bridge/devices` payload: diff against the registry and subscribe
+   * or unsubscribe per-device topics.
    */
   private handleBridgeDevices(incoming: ZigbeeDevice[]): void {
     if (!Array.isArray(incoming)) {
@@ -587,10 +539,8 @@ export class DeviceRegistry {
       return;
     }
 
-    // Build a set of incoming friendly names (excluding coordinators)
     const incomingMap = new Map<string, ZigbeeDevice>();
     for (const device of incoming) {
-      // Basic structural validation — skip malformed entries
       if (!device || typeof device !== "object" || typeof device.friendly_name !== "string") {
         continue;
       }
@@ -598,20 +548,16 @@ export class DeviceRegistry {
       incomingMap.set(device.friendly_name, this.mapExposes(device));
     }
 
-    // Detect removals — devices in current registry but not in the new list
     for (const [friendlyName, device] of this.devices) {
       if (!incomingMap.has(friendlyName)) {
         this.removeDevice(friendlyName, device);
       }
     }
 
-    // Detect additions and updates. Notifications are deferred until the whole
-    // authoritative list is applied, so a listener that reconciles on readiness cannot
-    // observe a partial enumeration and prune records for devices later in this payload.
+    // Defer authoritative-list notifications until fully applied; partial enumeration would prune.
     const added: ZigbeeDevice[] = [];
     for (const [friendlyName, device] of incomingMap) {
       if (this.devices.has(friendlyName)) {
-        // Update device definition in place (e.g. after rename or re-interview)
         this.devices.set(friendlyName, device);
       } else {
         this.addDevice(device);
@@ -626,8 +572,7 @@ export class DeviceRegistry {
       this.fireDeviceAdded(device);
     }
 
-    // Fired after the full list and its notifications, so a topology consumer sees a
-    // complete enumeration (a removal-only payload sends no descriptor notification).
+    // Fired after the full list and its notifications so consumers see complete enumeration.
     for (const handler of this.deviceListAppliedHandlers) {
       try {
         handler();
@@ -638,8 +583,7 @@ export class DeviceRegistry {
   }
 
   /**
-   * Handle a `{prefix}/bridge/groups` payload, diffing it against the tracked groups
-   * (additions, in-place updates, removals); a malformed payload is skipped with a warning.
+   * Handle a `{prefix}/bridge/groups` payload, diffing additions, updates, and removals.
    */
   private handleBridgeGroups(incoming: ZigbeeGroup[]): void {
     if (!Array.isArray(incoming)) {
@@ -666,7 +610,6 @@ export class DeviceRegistry {
 
     let changed = false;
 
-    // Detect removals — groups currently tracked but absent from the new list.
     for (const id of this.groups.keys()) {
       if (!incomingMap.has(id)) {
         this.groups.delete(id);
@@ -674,7 +617,6 @@ export class DeviceRegistry {
       }
     }
 
-    // Detect additions and updates.
     for (const [id, group] of incomingMap) {
       const existing = this.groups.get(id);
       if (!existing || JSON.stringify(existing) !== JSON.stringify(group)) {
@@ -693,8 +635,7 @@ export class DeviceRegistry {
       }
     }
 
-    // Fired per applied payload, even when the set is unchanged: an authoritative group
-    // list can remove a group without any descriptor notification.
+    // Fired per applied payload, even when unchanged: removes can come without descriptor events.
     for (const handler of this.groupListAppliedHandlers) {
       try {
         handler();
@@ -704,11 +645,7 @@ export class DeviceRegistry {
     }
   }
 
-  /**
-   * Handle a payload from `{prefix}/bridge/event`.
-   * On join or leave events, re-request the full device list to keep the
-   * registry consistent with the broker's authoritative state.
-   */
+  /** Handle a `{prefix}/bridge/event`: on join or leave, request a fresh device list. */
   private handleBridgeEvent(event: BridgeEventPayload): void {
     if (!event || typeof event !== "object" || typeof event.type !== "string") {
       this.logger.warn("bridge/event payload is malformed — ignoring");
@@ -732,16 +669,12 @@ export class DeviceRegistry {
         { type: event.type, friendlyName: event.data.friendly_name },
         "Bridge device event — refreshing device list",
       );
-      // Request a fresh bridge/devices publish
       const prefix = this.config.zigbee2mqttPrefix;
       this.mqtt.publish(`${prefix}/bridge/request/devices`, {});
     }
   }
 
-  /**
-   * Add a device to the registry: store metadata and subscribe to its topic. The
-   * `onDeviceAdded` listeners are fired by the caller once the whole list is applied.
-   */
+  /** Add a device: store metadata and subscribe to its topic; caller fires added listeners. */
   private addDevice(device: ZigbeeDevice): void {
     const { friendly_name } = device;
     const prefix = this.config.zigbee2mqttPrefix;
@@ -771,10 +704,7 @@ export class DeviceRegistry {
     }
   }
 
-  /**
-   * Remove a device from the registry: clear its state, unsubscribe from its
-   * topic, and fire `onDeviceRemoved` listeners.
-   */
+  /** Remove a device: clear its state, unsubscribe its topic, fire removed listeners. */
   private removeDevice(friendlyName: string, device: ZigbeeDevice): void {
     const prefix = this.config.zigbee2mqttPrefix;
 
@@ -798,13 +728,9 @@ export class DeviceRegistry {
     }
   }
 
-  /**
-   * Merge an incoming device state payload into the current state and notify
-   * any registered handlers.
-   */
+  /** Merge an incoming state payload into the current state and notify handlers. */
   private handleDeviceState(friendlyName: string, payload: Record<string, unknown>): void {
-    // Guard against non-object payloads (e.g. a bare availability string such
-    // as "online", a number, or null) which would corrupt state when spread.
+    // Ignore non-object payloads (e.g. a bare availability string) to avoid corrupting the spread.
     if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
       this.logger.debug({ friendlyName, payload }, "Ignoring non-object device state payload");
       return;
@@ -852,8 +778,8 @@ interface PersistedGroupCandidate {
 }
 
 /**
- * Structural guard for a persisted group entry read back from disk. Individual members are
- * filtered separately so one malformed member cannot discard its group.
+ * Structural guard for a persisted group entry; members are filtered separately so one
+ * malformed member cannot discard its group.
  */
 function isPersistedGroup(value: unknown): value is PersistedGroupCandidate {
   if (!isPlainObject(value)) return false;

@@ -1,11 +1,11 @@
 /**
  * Zigbee2MQTT `exposes` → capability vocabulary mapping. Source-specific, so it lives
- * in core's zigbee layer (re-exported from the barrel) rather than `@ts-ha/shared`.
+ * in core's zigbee layer rather than `@ts-ha/shared`.
  */
 
 import type { Capability, CapabilityAccess, CapabilityValueType } from "@ts-ha/shared";
 
-/** Zigbee2MQTT access bitmask bits (published/settable/gettable). */
+/** Zigbee2MQTT access bitmask bits (published=1, set=2). */
 const Z2M_ACCESS_PUBLISHED = 1;
 const Z2M_ACCESS_SET = 2;
 
@@ -60,9 +60,8 @@ function accessFromBitmask(bits: unknown): CapabilityAccess {
 }
 
 /**
- * Maps a single Zigbee2MQTT `exposes` entry into the capability vocabulary.
- * An entry whose `type` is not one of the kinds this mapper specifically
- * understands is still returned, with the raw entry preserved on `raw`.
+ * Map a single Zigbee2MQTT `exposes` entry into the capability vocabulary; unrecognised
+ * kinds are preserved with the raw entry on `raw`.
  */
 export function mapZ2MExpose(expose: unknown): Capability {
   if (!expose || typeof expose !== "object") {
@@ -96,8 +95,7 @@ export function mapZ2MExpose(expose: unknown): Capability {
     };
   }
   if (typeof e.value_step === "number") capability.step = e.value_step;
-  // Only a binary expose carries on/off encoding; leave it absent otherwise, so the
-  // default (a real boolean) applies.
+  // Only binary exposes carry valueOn/valueOff; otherwise the default real boolean applies.
   if (type === "binary") {
     if (isCapabilityBooleanValue(e.value_on)) capability.valueOn = e.value_on;
     if (isCapabilityBooleanValue(e.value_off)) capability.valueOff = e.value_off;
@@ -111,8 +109,7 @@ export function mapZ2MExpose(expose: unknown): Capability {
     capability.features = e.features.map(mapZ2MExpose);
   }
 
-  // Preserve entries of a kind we don't specifically recognise, so a
-  // consumer can still present something for them rather than nothing.
+  // Preserve unrecognised non-leaf, non-container entries with `raw` for consumers.
   if (!isLeaf && !isContainer) {
     capability.raw = expose;
   }
@@ -120,10 +117,7 @@ export function mapZ2MExpose(expose: unknown): Capability {
   return capability;
 }
 
-/**
- * Map a Zigbee2MQTT `exposes` array into the capability vocabulary, returning `[]` for a
- * non-array so a device with no schema has an empty one.
- */
+/** Map a Zigbee2MQTT `exposes` array into the capability vocabulary; a non-array yields `[]`. */
 export function mapZ2MExposes(exposes: unknown): Capability[] {
   if (!Array.isArray(exposes)) return [];
   return exposes.map(mapZ2MExpose);
