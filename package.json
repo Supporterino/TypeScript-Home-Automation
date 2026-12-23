@@ -11,7 +11,7 @@
     "dev": "bun --conditions=development run scripts/dev.ts",
     "start": "bun --conditions=development run packages/cli/src/index.ts run",
     "test": "bun run --filter '@ts-ha/*' test",
-    "test:affected": "bun run scripts/test-affected.ts",
+    "test:affected": "bun test --conditions=development --changed",
     "format": "biome format --write .",
     "format:check": "biome format .",
     "lint": "biome lint .",
