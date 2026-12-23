@@ -166,8 +166,8 @@ export interface HomekitServiceOptions {
 }
 
 /**
- * A `ServicePlugin` that advertises a HAP bridge via `hap-nodejs` and bridges the
- * shared `AggregateDeviceSource`'s devices into HomeKit.
+ * A `ServicePlugin` advertising a HAP bridge via `hap-nodejs` and bridging devices into HomeKit.
+ * @internal
  */
 export class HomekitService implements ServicePlugin {
   readonly serviceKey = HOMEKIT_SERVICE_KEY;

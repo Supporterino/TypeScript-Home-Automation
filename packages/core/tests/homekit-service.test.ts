@@ -1698,4 +1698,9 @@ describe("HomekitService source comments", () => {
     expect(source).toContain("@deprecated");
     expect(source).toMatch(/is often read-only in containers/);
   });
+
+  it("keeps @internal on HomekitService (scenario: Markers and directives survive)", async () => {
+    const source = await readFile(sourcePath, "utf-8");
+    expect(source).toMatch(/\/\*\*[\s\S]*?@internal[\s\S]*?\*\/\nexport class HomekitService/);
+  });
 });
