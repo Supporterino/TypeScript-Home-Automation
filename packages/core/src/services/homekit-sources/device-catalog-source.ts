@@ -61,8 +61,7 @@ export class DeviceCatalogSource implements AccessorySource {
   start(sink: AccessorySink): void {
     this.sink = sink;
 
-    // Catalog first: restore known accessories before publication, even with no live enumeration.
-    // Hidden devices are skipped on restore and subscription; hiding drops the catalog entry.
+    // Catalog first: restore known accessories before publication, even with no live enumeration. Hidden devices are skipped on restore and subscription; hiding drops the catalog entry.
     this.restoreCatalogued();
     this.refresh();
 
@@ -70,8 +69,7 @@ export class DeviceCatalogSource implements AccessorySource {
       if (!descriptor.hidden) this.addOrUpdate(descriptor);
       this.reconcileAdditions();
     });
-    // A source can change its device set without announcing descriptors (e.g. fresh
-    // `bridge/devices`); reconcile additions so a reappearing device becomes visible.
+    // A source can change its device set without announcing descriptors (e.g. fresh `bridge/devices`); reconcile additions so a reappearing device becomes visible.
     this.unsubscribeSetChanged = this.devices.onDeviceSetChanged(() => {
       this.reconcileAdditions();
     });
@@ -110,8 +108,7 @@ export class DeviceCatalogSource implements AccessorySource {
 
     const existing = this.accessories.get(descriptor.qualifiedId);
     if (existing) {
-      // Changed capabilities rebuild with the SAME UUID, so the AID is unchanged and HomeKit
-      // sees a service change, not a new accessory.
+      // Changed capabilities rebuild with the SAME UUID, so the AID is unchanged and HomeKit sees a service change, not a new accessory.
       const fingerprint = capabilityFingerprint(descriptor.capabilities);
       if (existing.capabilityFingerprint !== fingerprint) {
         this.rebuild(descriptor, existing, fingerprint);
@@ -152,8 +149,7 @@ export class DeviceCatalogSource implements AccessorySource {
         );
         continue;
       }
-      // A restored entry mapping to no supported service is warned, not debugged; purge is
-      // disabled, so a later re-add reuses the AID.
+      // A restored entry mapping to no supported service is warned, not debugged; purge is disabled, so a later re-add reuses the AID.
       if (!bridged) {
         this.logger.warn(
           { device: entry.qualifiedId, uuid: entry.uuid },

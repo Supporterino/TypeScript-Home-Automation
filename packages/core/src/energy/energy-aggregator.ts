@@ -62,8 +62,7 @@ export class EnergyAggregator {
       options.historyMinutes > 0
         ? Math.floor((options.historyMinutes * MILLIS_PER_MINUTE) / options.sampleIntervalMs)
         : 0;
-    // A delta spans two samples, so the cumulative ring keeps one sample beyond the power
-    // ring: a full ring then spans the whole retention window, not one interval short.
+    // A delta spans two samples, so the cumulative ring keeps one sample beyond the power ring: a full ring then spans the whole retention window, not one interval short.
     this.maxCumulativeSamples = this.maxSamples > 0 ? this.maxSamples + 1 : 0;
   }
 
@@ -162,8 +161,7 @@ export class EnergyAggregator {
     const energyReadings = new Map<string, number>();
 
     for (const device of this.devices.list()) {
-      // Nesting into `features` matters: Zigbee2MQTT puts power/energy on a composite, so a
-      // top-level scan would drop them from totals (same flattening the validator and web UI use).
+      // Nesting into `features` matters: Zigbee2MQTT puts power/energy on a composite, so a top-level scan would drop them from totals (same flattening the validator and web UI use).
       const byProperty = flattenByProperty(device.capabilities);
       const powerCapability = byProperty.get(POWER_PROPERTY);
       const energyCapability = byProperty.get(ENERGY_PROPERTY);

@@ -176,8 +176,7 @@ export class ZigbeeDeviceSource implements DeviceSource {
   private toDescriptor(device: ZigbeeDevice): DeviceDescriptor {
     const qualifiedId = qualifyDeviceId(this.id, device.ieee_address);
     const registryState = this.registry?.getDeviceState(device.friendly_name);
-    // `=== undefined`, not truthiness: a real `{}` payload is a fresh observation
-    // and must win over a stored seed.
+    // `=== undefined`, not truthiness: a real `{}` payload is a fresh observation and must win over a stored seed.
     const stored =
       registryState === undefined ? this.deviceStateStore?.get(qualifiedId) : undefined;
     const state = registryState ?? stored?.state ?? {};

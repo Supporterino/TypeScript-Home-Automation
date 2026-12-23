@@ -24,10 +24,7 @@ export interface StateManagerOptions {
   /** Path to the JSON file for state persistence; used when `persist` is true. @default "./state.json" */
   filePath?: string;
 
-  /**
-   * Milliseconds to wait after a mutation before flushing a coalesced save; `0` saves on every
-   * mutation. An abrupt process kill loses mutations from the current window. @default 1000
-   */
+  /** Milliseconds to wait after a mutation before flushing a coalesced save; `0` saves on every mutation. An abrupt process kill loses mutations from the current window. @default 1000 */
   flushIntervalMs?: number;
 }
 

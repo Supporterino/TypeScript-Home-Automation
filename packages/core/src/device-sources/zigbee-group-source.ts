@@ -318,8 +318,7 @@ export class ZigbeeGroupDeviceSource implements DeviceSource {
     const validation = validateCommand(capabilities, properties);
     if (!validation.ok) return { status: "invalid", error: validation.error };
 
-    // Published once to the group name (Z2M multicasts); no optimistic write,
-    // reported state stays derived.
+    // Published once to the group name (Z2M multicasts); no optimistic write, reported state stays derived.
     this.mqtt.publishToDevice(
       group.friendly_name,
       translateCommandProperties(capabilities, properties),
@@ -419,8 +418,7 @@ export class ZigbeeGroupDeviceSource implements DeviceSource {
       if (!device) continue;
       const qualifiedId = qualifyDeviceId(ZIGBEE_SOURCE_ID, device.ieee_address);
       const registryState = this.registry?.getDeviceState(device.friendly_name);
-      // `=== undefined`, not truthiness: a real `{}` payload from the registry is a fresh
-      // observation and must win over a stored seed.
+      // `=== undefined`, not truthiness: a real `{}` payload from the registry is a fresh observation and must win over a stored seed.
       const stored =
         registryState === undefined ? this.deviceStateStore?.get(qualifiedId) : undefined;
       resolved.push({

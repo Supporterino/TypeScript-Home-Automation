@@ -38,8 +38,7 @@ export class EventBus {
       try {
         listener(event);
       } catch {
-        // A subscriber's own failure handling is its responsibility; a throw here
-        // must not stop the remaining subscribers from being notified.
+        // A subscriber's own failure handling is its responsibility; a throw here must not stop the remaining subscribers from being notified.
       }
     }
   }

@@ -273,8 +273,7 @@ export class HomekitService implements ServicePlugin {
     this.stopping = false;
     this.published = false;
     this.publishTask = null;
-    // Engine's phase signal, so the fallback timer cannot publish before the device
-    // surface exists; a fresh stop signal aborts bounded waits as soon as shutdown starts.
+    // Engine's phase signal, so the fallback timer cannot publish before the device surface exists; a fresh stop signal aborts bounded waits as soon as shutdown starts.
     this.deviceSourcesStarted = ctx.deviceSourcesStarted ?? null;
     this.stopSignal = new Promise<void>((resolve) => {
       this.signalStop = resolve;
@@ -326,12 +325,10 @@ export class HomekitService implements ServicePlugin {
     const bridgeName = this.options.bridgeName ?? "TS-Home-Automation";
     const port = this.options.port ?? 47128;
 
-    // Resolve to absolute path because node-persist resolves relative paths against
-    // its own __dirname inside node_modules, which is often read-only in containers.
+    // Resolve to absolute path because node-persist resolves relative paths against its own __dirname inside node_modules, which is often read-only in containers.
     modules.HAPStorage.setCustomStoragePath(persistPath);
 
-    // Load the catalog before anything is bridged so catalogued accessories are seeded
-    // first with the identifiers HomeKit already knows.
+    // Load the catalog before anything is bridged so catalogued accessories are seeded first with the identifiers HomeKit already knows.
     this.catalog = new HomekitAccessoryCatalog(
       this.logger,
       join(persistPath, ACCESSORY_CATALOG_FILE_NAME),
@@ -361,8 +358,7 @@ export class HomekitService implements ServicePlugin {
 
   /** Arms the unref'd fallback timer that publishes when `onEngineReady()` is never invoked. */
   private armReadyFallback(): void {
-    // Fallback publishes through the same device-sources/enumeration gates after
-    // `readyTimeoutMs` (unref'd; the standalone path has no engine signal).
+    // Fallback publishes through the same device-sources/enumeration gates after `readyTimeoutMs` (unref'd; the standalone path has no engine signal).
     this.readyTimer = setTimeout(() => {
       this.readyTimer = null;
       if (this.deviceSourcesStarted) {
@@ -485,8 +481,7 @@ export class HomekitService implements ServicePlugin {
     let deviceSourcesWaitMs = 0;
     let enumerationWaitMs = 0;
     try {
-      // A slow engine reports every source as not started, trivially satisfying the
-      // enumeration gate; wait for its phase signal before enumerating.
+      // A slow engine reports every source as not started, trivially satisfying the enumeration gate; wait for its phase signal before enumerating.
       deviceSourcesWaitMs = await this.waitForDeviceSources();
       if (this.stopping || this.bridge !== bridge) return;
 

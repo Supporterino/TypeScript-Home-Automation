@@ -29,10 +29,7 @@ export interface ServicePlugin {
   /** Called once after state load and before MQTT connects. */
   onStart?(context: CoreContext): Promise<void>;
 
-  /**
-   * Called once per successful engine start, after device sources start and automations
-   * register; prompt-return — schedule async waits and return, never gate readiness.
-   */
+  /** Called once per successful engine start, after device sources start and automations register; prompt-return — schedule async waits and return, never gate readiness. */
   onEngineReady?(context: CoreContext): Promise<void>;
 
   /** Called during shutdown after automations stop and before MQTT disconnects. */

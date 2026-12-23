@@ -81,9 +81,7 @@ export class LogBuffer {
       try {
         listener(entry);
       } catch {
-        // A throwing listener must not stop storage or delivery to the others.
-        // Deliberately not logged: LogBuffer has no logger, and adding one risks
-        // reopening the log-feeds-itself cycle this delivery path exists to cut.
+        // A throwing listener must not stop storage or delivery to the others. Deliberately not logged: LogBuffer has no logger, and adding one risks reopening the log-feeds-itself cycle this delivery path exists to cut.
       }
     }
   }

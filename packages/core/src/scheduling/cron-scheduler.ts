@@ -36,8 +36,7 @@ export class CronScheduler {
 
     const job = CronJob.from({
       cronTime: expression,
-      // `onTick` awaits the callback so sync throws and async rejections are caught and
-      // logged rather than becoming unhandled rejections.
+      // `onTick` awaits the callback so sync throws and async rejections are caught and logged rather than becoming unhandled rejections.
       onTick: async () => {
         this.logger.debug({ id, expression }, "Cron job triggered");
         try {

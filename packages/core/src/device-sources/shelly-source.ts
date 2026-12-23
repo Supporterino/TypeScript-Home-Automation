@@ -470,8 +470,7 @@ export class ShellyDeviceSource implements DeviceSource {
     this.entryKeys.clear();
     for (const [key, id] of mergedKeys) this.entryKeys.set(key, id);
 
-    // Materialize service-side channel records so logical-id commands hit the right RPC channel;
-    // records no longer backed by an entry are pruned.
+    // Materialize service-side channel records so logical-id commands hit the right RPC channel; records no longer backed by an entry are pruned.
     if (this.shelly) {
       const keepByBase = new Map<string, Set<string>>();
       for (const entry of this.entries.values()) {
