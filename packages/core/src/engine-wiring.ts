@@ -66,6 +66,7 @@ export function buildEngineWiring(input: {
 }): EngineWiring {
   const { options, config, logger, eventBus } = input;
 
+  // MQTT is constructed before the device sources that publish through it.
   const mqtt = new MqttService(config, logger.child({ service: "mqtt" }));
   const cron = new CronScheduler(logger.child({ service: "cron" }));
   const http = new HttpClient(logger.child({ service: "http" }));
