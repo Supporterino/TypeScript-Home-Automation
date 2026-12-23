@@ -1,5 +1,79 @@
 # @ts-ha/core
 
+## 0.8.1
+
+### Patch Changes
+
+- b6bc503: Unify the engine's ordered teardown so startup rollback and graceful stop run one
+  labelled sequence declared once, instead of two copies. A failing rollback step now
+  logs "Shutdown step failed" with its step label rather than being swallowed; the
+  remaining steps still run and the original startup error is still re-thrown.
+  Graceful persistence is unchanged — the registry save and the state and device-state
+  flushes still run from `stop()` and are still skipped on rollback. There is no public
+  API, configuration, persistence-format, or dependency change, and ordering on the
+  happy path is identical.
+- b596064: Move the duplicated response-cache steps in the Open-Meteo and OpenWeatherMap
+  services — cache lookup, URL fetch, `ok` check, provider-labelled `HTTP <status>`
+  error, and URL-free logging — onto one internal `CachedJsonClient` in
+  `packages/core/src/http/cached-json-client.ts`. The client is not exported from the
+  package barrel, so there is no public API, configuration, cache-semantics, or
+  dependency change: the 5-minute TTL, per-location cache keys, and never caching
+  errors all stay as they were.
+- 9f68d03: Consolidate the JSON file persistence lifecycle used by state, device state, and the
+  HomeKit accessory catalog into one internal `JsonFileStore` helper. No public API,
+  on-disk format, or behaviour change: load-with-backup, the coalescing write-behind
+  timer, serialized saves, atomic writes, and the `persist` opt-out are unchanged.
+- ad5dc5c: Replace `AutomationManager`'s six parallel trigger-teardown maps (`mqttHandlers`,
+  `stateHandlers`, `webhookPaths`, `deviceStateHandlers`, `deviceJoinedHandlers`,
+  `deviceLeftHandlers`) with one `cleanups: Map<Automation, (() => void)[]>` list that
+  records each wired trigger's release as a closure and runs all of them before
+  `onStop()`. Webhook conflict detection now scans active records' cached triggers and is
+  a no-op without the HTTP server. This is an internal, behavior-preserving refactor:
+  there is no public API, behavior, configuration, contract, or dependency change, and
+  the cron job-id format, warnings, and error messages are unchanged.
+- a567de7: Split `HttpServer.buildApp()` route registration into nine private per-domain
+  registrar methods, and replace the repeated inline JSON request-body parsing and
+  the `/readyz` + `/api/status` readiness payload with private `readJsonBody` and
+  `readinessResponse` helpers. Every route path, method, auth rule, status code,
+  response body, and log line is unchanged: there is no public API, route behavior,
+  `@ts-ha/shared` contract, dependency, or configuration change.
+- 6aedf42: Move the Zigbee device registry's load and save onto the shared internal
+  `JsonFileStore` helper. Snapshots, defaults, options, log lines, and the on-disk
+  format are unchanged, so there is no public API, configuration, or behaviour change.
+- 28038f3: Extract the inline state-to-event mapping in `createEngine()` into an internal
+  `wireStateEvents` helper in `packages/core/src/events/state-events.ts`. The helper is
+  not exported from the package barrel, so there is no public API, event payload,
+  configuration, or dependency change: the emitted categories, payload fields including
+  the three wall kinds, reserved-key suppression, and subscription lifetime all stay as
+  they were.
+- fe741a3: Add the `@ts-ha/shared/capabilities-schema` subpath exporting `capabilitySchema`, a
+  loose zod schema for the shared `Capability` contract including its recursive
+  `features` array. The schema is a runtime companion to the existing type: `Capability`
+  stays the single declaration in `packages/shared/src/capabilities.ts`, the schema is not
+  re-exported from the root barrel, and `@ts-ha/shared` keeps `zod` as its only runtime
+  dependency.
+  
+  `@ts-ha/core`'s HomeKit accessory catalog now validates persisted capabilities with
+  `capabilitySchema.safeParse` instead of a hand-rolled validator. There is no behaviour
+  change: `Capability`, the catalog file version, the drop-and-warn restore path, collision
+  handling, and `capabilityFingerprint()` are unchanged, and unknown capability keys
+  including nested feature keys still survive a restore.
+- 59832a3: Clean up comments across `packages/core/src`: drop comments that restate the code,
+  duplicate JSDoc/inline pairs, history narration, and section banners, and compress the
+  remaining exported JSDoc. Security, ordering, and identity invariants and their markers
+  are preserved, and the source-inspecting tests stay green. This is a comment-only
+  change: there is no executable code, public API, type, configuration, on-disk format,
+  or behaviour change.
+- c038883: Extract the engine's component construction and wiring from `engine.ts` into an
+  internal `buildEngineWiring()` module (`packages/core/src/engine-wiring.ts`).
+  `createEngine()` now delegates construction to it; the module is not exported
+  from the package barrel. Construction order, child logger bindings, service
+  resolution, log messages, service registration order, event wirings, and
+  startup/teardown behaviour are unchanged, so there is no public API, behaviour,
+  configuration, contract, dependency, or documentation change.
+- Updated dependencies [fe741a3]
+  - @ts-ha/shared@0.9.0
+
 ## 0.8.0
 
 ### Minor Changes

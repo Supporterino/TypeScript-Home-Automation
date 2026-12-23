@@ -1,5 +1,12 @@
 # @ts-ha/web-ui
 
+## 0.11.1
+
+### Patch Changes
+
+- Updated dependencies [fe741a3]
+  - @ts-ha/shared@0.9.0
+
 ## 0.11.0
 
 ### Minor Changes

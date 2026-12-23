@@ -1,5 +1,29 @@
 # @ts-ha/cli
 
+## 0.2.11
+
+### Patch Changes
+
+- 5044a41: Extract the CLI's repeated `--json` guard into a single `outputJson(json, value)` helper
+  in `packages/cli/src/format.ts`. Every read command that supports `--json` now calls it,
+  so the pretty-printed JSON path exists once. This is a CLI-internal refactor: no command
+  signature, flag, or exit-code change, and no output-byte change — the helper prints the
+  identical `JSON.stringify(value, null, 2)` text through `console.log`. There is no
+  dependency change and no public API change.
+- Updated dependencies [b6bc503]
+- Updated dependencies [b596064]
+- Updated dependencies [9f68d03]
+- Updated dependencies [ad5dc5c]
+- Updated dependencies [a567de7]
+- Updated dependencies [6aedf42]
+- Updated dependencies [28038f3]
+- Updated dependencies [fe741a3]
+- Updated dependencies [59832a3]
+- Updated dependencies [c038883]
+  - @ts-ha/core@0.8.1
+  - @ts-ha/shared@0.9.0
+  - @ts-ha/web-ui@0.11.1
+
 ## 0.2.10
 
 ### Patch Changes
