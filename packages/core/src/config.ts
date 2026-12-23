@@ -19,10 +19,7 @@ function booleanEnv(defaultValue: boolean) {
   }, z.boolean());
 }
 
-/**
- * Optional numeric environment variable; unset/empty resolves to `undefined` so a missing
- * coordinate never coerces to `0`.
- */
+/** Optional numeric env var; unset/empty becomes `undefined`, never coerced to `0`. */
 function optionalNumberEnv(min: number, max: number) {
   return z.preprocess(
     (val) => (val === undefined || val === null || val === "" ? undefined : val),
@@ -39,7 +36,7 @@ const configSchema = z.object({
     port: z.coerce.number().int().positive().default(1883),
     /** Username for MQTT broker authentication. Empty = no auth. */
     username: z.string().default(""),
-    /** Password for MQTT broker authentication. */
+    /** Password for MQTT broker authentication; credentials are never logged. */
     password: z.string().default(""),
     /**
      * The `src` identifier used in every Shelly MQTT RPC request; instances sharing a
@@ -50,8 +47,7 @@ const configSchema = z.object({
   zigbee2mqttPrefix: z.string().default("zigbee2mqtt"),
   logLevel: z.enum(["fatal", "error", "warn", "info", "debug", "trace"]).default("info"),
   state: z.object({
-    // Defaults to true: the store holds room definitions and automation enabled
-    // flags, which must survive a restart.
+    // Defaults to true: room definitions and automation enabled flags survive a restart.
     persist: booleanEnv(true),
     filePath: z.string().default("./state.json"),
     /** Milliseconds between coalesced state saves. `0` saves on every write. */
@@ -64,24 +60,22 @@ const configSchema = z.object({
   deviceRegistry: z.object({
     /** Whether to enable automatic Zigbee2MQTT device discovery and state tracking. */
     enabled: booleanEnv(false),
-    // Defaults to true: the device list and capability schema are readable on boot,
-    // before the bridge republishes.
+    // Defaults to true: device list and schema are readable before the bridge republishes.
     persist: booleanEnv(true),
     /** Path to the device registry persistence JSON file. */
     filePath: z.string().default("./device-registry.json"),
   }),
   devices: z.object({
     /**
-     * Refresh interval, in milliseconds, for HTTP-transport Shelly devices in
-     * the unified device source layer.
+     * Refresh interval, in milliseconds, for HTTP-transport Shelly devices in the
+     * unified device source layer.
      */
     shellyPollMs: z.coerce.number().int().positive().default(10000),
     /** Refresh interval, in milliseconds, for the Nanoleaf device source. */
     nanoleafPollMs: z.coerce.number().int().positive().default(10000),
   }),
   deviceState: z.object({
-    // Defaults to true: last-known state is readable on boot, matching the state
-    // store and device registry defaults.
+    // Defaults to true: last-known state is readable on boot, matching state and registry defaults.
     persist: booleanEnv(true),
     /** Path to the device state persistence JSON file. */
     filePath: z.string().default("./device-state.json"),
@@ -129,8 +123,8 @@ const configSchema = z.object({
     token: z.string().default(""),
   }),
   /**
-   * Passthrough bag for optional-service configuration; each service validates and
-   * reads its own slice, so adding a service never requires modifying `config.ts`.
+   * Passthrough bag for optional-service configuration; each service validates its own slice
+   * so adding a service never requires touching this schema.
    */
   services: z.record(z.string(), z.unknown()).default({}),
 });

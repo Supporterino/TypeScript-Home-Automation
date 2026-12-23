@@ -3,14 +3,12 @@
  * contracts owned by `@ts-ha/shared`.
  */
 
-// Source-neutral device capability vocabulary
 export type {
   Capability,
   CapabilityAccess,
   CapabilityRange,
   CapabilityValueType,
 } from "@ts-ha/shared";
-// Zigbee2MQTT types (common, Philips, IKEA, Aqara, bridge)
 export type {
   AirPurifierPayload,
   AirQualitySensorPayload,
@@ -79,7 +77,6 @@ export type {
   ZigbeeDeviceType,
   ZigbeeInterviewState,
 } from "@ts-ha/shared/types";
-// Nanoleaf types
 export type {
   NanoleafAnimType,
   NanoleafAuthResponse,
@@ -96,13 +93,11 @@ export type {
   NanoleafState,
   NanoleafStateSet,
 } from "@ts-ha/shared/types/nanoleaf";
-// Notification service interface + types
 export type {
   NotificationOptions,
   NotificationPriority,
   NotificationService,
 } from "@ts-ha/shared/types/notification";
-// Shelly Gen 2 types
 export type {
   ShellyComponentKind,
   ShellyComponentStatus,
@@ -121,7 +116,6 @@ export type {
   ShellySysStatus,
   ShellyTemperature,
 } from "@ts-ha/shared/types/shelly";
-// Weather types and services
 export type {
   CurrentWeather,
   DailyForecast,
@@ -141,9 +135,8 @@ export {
   type AutomationRelationships,
   type RequiredServiceStatus,
 } from "./automation-manager.js";
-// Configuration
 export { type Config, loadConfig } from "./config.js";
-// Unified device sources — DeviceSource is exported for inspection and testing.
+// DeviceSource is exported for inspection and testing.
 export { AggregateDeviceSource, type DeviceSourceStatus } from "./device-sources/aggregate.js";
 export {
   type CommandValidationResult,
@@ -173,16 +166,13 @@ export {
 export { ShellyDeviceSource } from "./device-sources/shelly-source.js";
 export { StateDeviceSource, type StateToggleConfig } from "./device-sources/state-source.js";
 export { ZigbeeDeviceSource } from "./device-sources/zigbee-source.js";
-// Automation base classes and trigger types
 export { AqaraH1Automation } from "./devices/aqara-h1-automation.js";
 export { IkeaRodretAutomation } from "./devices/ikea-rodret-automation.js";
 export { IkeaStyrbarAutomation } from "./devices/ikea-styrbar-automation.js";
-// Home-wide energy aggregation
 export {
   EnergyAggregator,
   type EnergyAggregatorOptions,
 } from "./energy/energy-aggregator.js";
-// Engine factory
 export {
   createEngine,
   createStreamOnlyLogger,
@@ -192,7 +182,6 @@ export {
   type HomekitServiceFactory,
   type ServiceFactory,
 } from "./engine.js";
-// Realtime event stream
 export {
   type AutomationEnabledEvent,
   type AutomationExecutionCompletedEvent,
@@ -220,12 +209,9 @@ export {
   type HttpRequestOptions,
   type HttpResponse,
 } from "./http/http-client.js";
-// Health server
 export { HttpServer, type WebhookHandler } from "./http/http-server.js";
 export { LogBuffer, type LogEntry, type LogQuery } from "./logging/log-buffer.js";
-// Core services (exposed for advanced usage)
 export { type MqttMessageHandler, MqttService } from "./mqtt/mqtt-service.js";
-// Automation execution observability
 export { currentAutomationName } from "./observability/execution-context.js";
 export {
   type ExecutionCompletionEvent,
@@ -235,7 +221,6 @@ export {
   ExecutionRecorder,
   type ObservedWrites,
 } from "./observability/execution-recorder.js";
-// User-defined rooms spanning every unified device source
 export {
   type AssignDeviceResult,
   type CreateRoomResult,
@@ -247,7 +232,6 @@ export {
   type RoomWithMembers,
 } from "./room-manager.js";
 export { CronScheduler } from "./scheduling/cron-scheduler.js";
-// HomeKit bridge service
 export {
   HOMEKIT_SERVICE_KEY,
   HomekitService,
@@ -255,7 +239,6 @@ export {
   type HomekitStatus,
 } from "./services/homekit-service.js";
 export { type NanoleafDeviceConfig, NanoleafService } from "./services/nanoleaf-service.js";
-// Notification implementations
 export {
   type NtfyConfig,
   NtfyNotificationService,
@@ -266,7 +249,6 @@ export {
   OpenWeatherMapService,
 } from "./services/openweathermap-service.js";
 export { PrometheusMetricsService } from "./services/prometheus-metrics-service.js";
-// Service plugin infrastructure
 export type {
   CoreContext,
   ServicePlugin,
@@ -279,13 +261,11 @@ export {
   type ShellyServiceContext,
   type ShellyServiceFactory,
 } from "./services/shelly-service.js";
-// State management
 export {
   type StateChangeHandler,
   StateManager,
   type StateManagerOptions,
 } from "./state/state-manager.js";
-// Named wall profiles for the full-bleed wall surface
 export {
   type CreateWallResult,
   type DeleteWallResult,
@@ -297,7 +277,6 @@ export {
   type WallWidget,
   wallKey,
 } from "./wall-manager.js";
-// Zigbee2MQTT device registry
 export {
   type DeviceAddedHandler,
   type DeviceNiceNames,
@@ -306,5 +285,5 @@ export {
   type DeviceRemovedHandler,
   type DeviceStateChangeHandler,
 } from "./zigbee/device-registry.js";
-// Zigbee2MQTT `exposes` mapper — source-specific, stays in core
+// Zigbee2MQTT exposes mapper — source-specific, stays in core.
 export { mapZ2MExpose, mapZ2MExposes } from "./zigbee/z2m-mapper.js";

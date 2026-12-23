@@ -35,9 +35,7 @@ import { StateManager } from "./state/state-manager.js";
 import { WallManager } from "./wall-manager.js";
 import { DeviceRegistry, type DeviceRegistryPersistenceOptions } from "./zigbee/device-registry.js";
 
-/**
- * The constructed components produced by {@link buildEngineWiring}.
- */
+/** The constructed components produced by {@link buildEngineWiring}. */
 export interface EngineWiring {
   mqtt: MqttService;
   cron: CronScheduler;
@@ -57,8 +55,8 @@ export interface EngineWiring {
 }
 
 /**
- * Construct every engine component in dependency order and install the event
- * wiring they own. Internal to the engine facade; not part of the public API.
+ * Construct every engine component in dependency order and install the event wiring
+ * they own. Internal to the engine facade; not part of the public API.
  */
 export function buildEngineWiring(input: {
   options: EngineOptions;
@@ -68,7 +66,6 @@ export function buildEngineWiring(input: {
 }): EngineWiring {
   const { options, config, logger, eventBus } = input;
 
-  // Initialize core services
   const mqtt = new MqttService(config, logger.child({ service: "mqtt" }));
   const cron = new CronScheduler(logger.child({ service: "cron" }));
   const http = new HttpClient(logger.child({ service: "http" }));
@@ -78,19 +75,13 @@ export function buildEngineWiring(input: {
     flushIntervalMs: options.state?.flushIntervalMs ?? config.state.flushIntervalMs,
   });
 
-  // Route every state mutation to exactly one typed category; reserved keys are
-  // mapped by namespace, and every other reserved key is excluded from the stream.
+  // Routes each state mutation to one typed category; unmapped reserved keys are excluded.
   wireStateEvents(stateManager, eventBus);
-
-  // ── Service registry ──────────────────────────────────────────────────────
 
   const serviceRegistry = new ServiceRegistry();
   serviceRegistry.setLogger(logger.child({ service: "services" }));
 
-  /**
-   * Resolve a service value that may be a direct instance or a factory function.
-   * Returns `null` when the value is `undefined`.
-   */
+  /** Resolve a direct service instance or factory; `null` when the value is `undefined`. */
   function resolveService<T>(
     value: T | ServiceFactory<T> | undefined,
     serviceKey: string,
@@ -113,10 +104,7 @@ export function buildEngineWiring(input: {
   const nanoleafService = resolveService(nanoleafValue, "nanoleaf");
   const metricsService = resolveService(metricsValue, "metrics");
 
-  // ShellyService needs mqtt in addition to the standard (http, logger) pair,
-  // so it cannot use the generic resolveService helper. mqtt is constructed
-  // above, so this can resolve eagerly (unlike homekit, which additionally
-  // depends on deviceRegistry/shelly/state constructed further down).
+  // Shelly needs mqtt so resolves eagerly; HomeKit resolves after its dependencies.
   const shellyService: ShellyService | null =
     shellyValue === undefined
       ? null
@@ -133,8 +121,6 @@ export function buildEngineWiring(input: {
   if (shellyService) serviceRegistry.register("shelly", shellyService);
   if (nanoleafService) serviceRegistry.register("nanoleaf", nanoleafService);
   if (metricsService) serviceRegistry.register("metrics", metricsService);
-
-  // ── Device registry ───────────────────────────────────────────────────────
 
   const deviceRegistryPersistence: DeviceRegistryPersistenceOptions = {
     persist: options.deviceRegistry?.persist ?? config.deviceRegistry.persist,
@@ -157,37 +143,25 @@ export function buildEngineWiring(input: {
     );
   }
 
-  // ── Device visibility ────────────────────────────────────────────────────
-  //
-  // A persisted, per-device hidden flag that the aggregate stamps onto every
-  // descriptor. Depends only on `StateManager`, keeping this ordering acyclic.
+  // Persisted per-device hidden flag; depends only on StateManager, keeping ordering acyclic.
   const deviceVisibility = new DeviceVisibility(
     stateManager,
     logger.child({ service: "visibility" }),
   );
 
-  // A visibility change rides its own SSE category, since its reserved backing
-  // key is excluded from the `state` category above.
+  // Its own SSE category, since the backing reserved key is excluded from the state stream.
   deviceVisibility.onChange(({ qualifiedId, hidden }) => {
     eventBus.emit({ category: "device_visibility", qualifiedId, hidden });
   });
 
-  // ── Device state store ────────────────────────────────────────────────────
-  //
-  // One durable home for every device's last-known state and the observation that
-  // produced it, keyed by qualified id. Loaded in `start()` before the sources,
-  // so a restored value is available to the first enumeration.
+  // Durable last-known state and observation per qualified id; loaded in start() before sources.
   const deviceStateStore = new DeviceStateStore(logger.child({ service: "device-state" }), {
     persist: options.deviceState?.persist ?? config.deviceState.persist,
     filePath: options.deviceState?.filePath ?? config.deviceState.filePath,
     flushIntervalMs: options.deviceState?.flushIntervalMs ?? config.deviceState.flushIntervalMs,
   });
 
-  // ── Unified device sources ────────────────────────────────────────────────
-  //
-  // Constructed before HomekitService, the HTTP server, and automation discovery,
-  // so no automation's onStart() observes a partially constructed device surface.
-  // The source set is fixed and started/stopped directly by the engine.
+  // Built before HomeKit, HTTP, and discovery so no automation sees a partial surface.
   const deviceSources = new AggregateDeviceSource(
     [
       new ZigbeeDeviceSource(
@@ -226,8 +200,7 @@ export function buildEngineWiring(input: {
     logger.child({ service: "devices" }),
   );
 
-  // Home-wide energy aggregation. Its sampling timer is started after
-  // `deviceSources.start()` so the first sample observes a populated surface.
+  // Started after deviceSources.start() so the first sample observes a populated surface.
   const energyAggregator = new EnergyAggregator(
     deviceSources,
     {
@@ -237,20 +210,17 @@ export function buildEngineWiring(input: {
     logger.child({ service: "energy" }),
   );
 
-  // User-defined rooms span every unified device source, so they are constructed
-  // right after `deviceSources`.
+  // Room definitions span every unified device source, so they are constructed right after it.
   const roomManager = new RoomManager(
     stateManager,
     deviceSources,
     logger.child({ service: "rooms" }),
   );
 
-  // Named wall profiles depend only on the state store: addressed and stored by
-  // name in the reserved namespace, with no device knowledge.
+  // Wall profiles depend only on the state store: addressed and stored by name.
   const wallManager = new WallManager(stateManager, logger.child({ service: "walls" }));
 
-  // HomekitService reads every device family through `deviceSources`, so it uses
-  // its own resolver only for its distinct context shape, not a dependency order.
+  // HomeKit reads devices through deviceSources; its resolver exists only for its context shape.
   const homekitService: HomekitService | null =
     homekitValue === undefined
       ? null
@@ -265,7 +235,6 @@ export function buildEngineWiring(input: {
 
   if (homekitService) serviceRegistry.register("homekit", homekitService);
 
-  // Register any additional custom services from the services map.
   if (options.services) {
     const WELL_KNOWN = new Set([
       "notifications",
@@ -285,8 +254,6 @@ export function buildEngineWiring(input: {
       }
     }
   }
-
-  // ── HTTP server ───────────────────────────────────────────────────────────
 
   const httpServerPort = config.httpServer.port;
   const httpServer =
@@ -317,8 +284,7 @@ export function buildEngineWiring(input: {
     deviceRegistry,
   );
 
-  // Broadcast the automation_execution category from the same ExecutionRecorder
-  // run() that populates execution history, so the two can never disagree.
+  // Emitted from the same ExecutionRecorder run() that populates history, so they never disagree.
   manager.getExecutionRecorder().onCompletion(({ automation, trigger, durationMs, outcome }) => {
     eventBus.emit({ category: "automation_execution", automation, trigger, durationMs, outcome });
   });
