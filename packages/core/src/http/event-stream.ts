@@ -15,20 +15,16 @@ function encodeEvent(event: StreamEvent): Uint8Array {
 }
 
 function encodeKeepAlive(): Uint8Array {
-  // An SSE comment line: ignored by EventSource, but keeps intermediaries
-  // from treating the connection as idle.
+  // SSE comment line: ignored by EventSource, but keeps intermediaries from idling.
   return encoder.encode(": keep-alive\n\n");
 }
 
 interface Connection {
   id: number;
   controller: ReadableStreamDefaultController<Uint8Array>;
-  /**
-   * One-time initial device snapshot, flushed ahead of the bounded outbox and
-   * never dropped; it does not share `bufferCapacity` with live events.
-   */
+  /** One-time device snapshot flushed ahead of the bounded outbox; never dropped or counted against the buffer. */
   snapshot: StreamEvent[];
-  /** Events buffered because the connection is backed up. */
+  /** Live events buffered while the connection is backed up. */
   outbox: StreamEvent[];
   /** Set once this connection has had to discard events; cleared on drain. */
   fellBehind: boolean;
@@ -36,17 +32,14 @@ interface Connection {
 }
 
 /**
- * Manages every open SSE connection for the realtime event stream; delivery-path
- * logging must use `deliveryLogger`, never `lifecycleLogger`.
+ * Manages open SSE connections; the delivery path logs only through stdout-only
+ * `deliveryLogger` (never the log buffer), never `lifecycleLogger`.
  */
 export class EventStreamHub {
   private nextConnectionId = 1;
   private readonly connections: Map<number, Connection> = new Map();
   private readonly unsubscribeFromBus: () => void;
-  /**
-   * Supplies each new connection's initial device snapshot; defaults to an
-   * empty enumeration.
-   */
+  /** Supplies each new connection's initial device snapshot; defaults to empty. */
   private deviceSupplier: () => DeviceDescriptor[] = () => [];
 
   constructor(
@@ -64,10 +57,7 @@ export class EventStreamHub {
     return this.connections.size;
   }
 
-  /**
-   * Supply the hub with the current total device enumeration, used as each new
-   * connection's initial snapshot. Read lazily, once per connection.
-   */
+  /** Supply the total device enumeration used as each new connection's snapshot, read once per connection. */
   setDeviceSupplier(supplier: () => DeviceDescriptor[]): void {
     this.deviceSupplier = supplier;
   }
@@ -81,8 +71,7 @@ export class EventStreamHub {
         const connection: Connection = {
           id,
           controller,
-          // One `device_appeared` frame per enumerated device, held in this
-          // connection's own unbounded snapshot buffer and flushed ahead of the outbox.
+          // One device_appeared frame per enumerated device, flushed ahead of the outbox.
           snapshot: this.deviceSupplier().map(
             (device): StreamEvent => ({ category: "device_appeared", device }),
           ),
@@ -125,10 +114,6 @@ export class EventStreamHub {
     }
   }
 
-  // ---------------------------------------------------------------------------
-  // Delivery (deliveryLogger only, below this line)
-  // ---------------------------------------------------------------------------
-
   private broadcast(event: StreamEvent): void {
     for (const connection of this.connections.values()) {
       this.deliver(connection, event);
@@ -141,8 +126,7 @@ export class EventStreamHub {
   }
 
   private deliver(connection: Connection, event: StreamEvent): void {
-    // Preserve order: once anything is buffered, keep buffering until a drain
-    // empties both, rather than interleaving direct writes with buffered ones.
+    // Preserve order: once anything is buffered, keep buffering until drain empties both.
     if (
       connection.snapshot.length > 0 ||
       connection.outbox.length > 0 ||
@@ -177,8 +161,7 @@ export class EventStreamHub {
   }
 
   private drain(connection: Connection): void {
-    // Flush the one-time snapshot first, in full; an unwritable client closes
-    // the connection rather than losing part of it.
+    // Flush the snapshot in full first, then one fell_behind signal, then the outbox.
     while (connection.snapshot.length > 0) {
       if (this.isBackedUp(connection)) return;
       const next = connection.snapshot.shift();
@@ -225,10 +208,6 @@ export class EventStreamHub {
       }
     }
   }
-
-  // ---------------------------------------------------------------------------
-  // Lifecycle (primary/lifecycleLogger only, below this line)
-  // ---------------------------------------------------------------------------
 
   private closeConnection(id: number): void {
     const connection = this.connections.get(id);

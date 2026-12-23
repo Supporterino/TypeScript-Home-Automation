@@ -27,10 +27,7 @@ import type { WallManager, WallProfileConfig } from "../wall-manager.js";
 import { EventStreamHub } from "./event-stream.js";
 import { levelNameToNumber, SESSION_COOKIE } from "./utils.js";
 
-/**
- * Handler function for a registered webhook.
- * @internal
- */
+/** Handler function for a registered webhook. @internal */
 export type WebhookHandler = (context: {
   method: string;
   headers: Record<string, string>;
@@ -38,17 +35,13 @@ export type WebhookHandler = (context: {
   body: unknown;
 }) => Promise<void>;
 
-/** A registered webhook route. */
 interface WebhookRoute {
   path: string;
   methods: Set<string>;
   handler: WebhookHandler;
 }
 
-/**
- * Default location and forecast horizon `GET /api/weather` uses when a request
- * supplies none.
- */
+/** Default location and forecast horizon for `GET /api/weather` when a request supplies none. */
 export interface WeatherEndpointDefaults {
   /** Configured default latitude, absent unless both coordinates are set. */
   latitude?: number;
@@ -59,9 +52,7 @@ export interface WeatherEndpointDefaults {
 }
 
 /**
- * HTTP server for health probes, readiness checks, webhook triggers, and the
- * unified API. Uses `Bun.serve()` backed by a Hono router.
- *
+ * HTTP server for health probes, readiness, webhooks, and the unified API, backed by Hono.
  * @internal
  */
 export class HttpServer {
@@ -91,10 +82,7 @@ export class HttpServer {
     this.honoApp = this.buildApp();
   }
 
-  /**
-   * Set references to managers for the API.
-   * Called by the engine after construction.
-   */
+  /** Set manager references after construction (called by the engine). */
   setManagers(state: StateManager, automations: AutomationManager, logs: LogBuffer): void {
     this.stateManager = state;
     this.automationManager = automations;
@@ -133,8 +121,7 @@ export class HttpServer {
   }
 
   /**
-   * Wire the `/api/events` endpoint to the engine's shared `EventBus`.
-   * `deliveryLogger` must be the stdout-only logger from `engine.ts`, never `this.logger`.
+   * Wire `/api/events`; `deliveryLogger` must be the stdout-only logger from `engine.ts`, never `this.logger`.
    */
   setEventStream(bus: EventBus, deliveryLogger: Logger): void {
     this.eventStreamHub?.stop();
@@ -147,27 +134,17 @@ export class HttpServer {
     this.eventStreamHub.setDeviceSupplier(() => this.deviceSources?.list() ?? []);
   }
 
-  /**
-   * Mark the engine as started.
-   */
   setEngineStarted(started: boolean): void {
     this.engineStarted = started;
     this.startedAt = started ? Date.now() : null;
   }
 
-  /**
-   * Call `registerRoutes(app)` on every `ServicePlugin` in the given registry
-   * that implements it. Invoke before `start()` so routes are active when the
-   * server starts listening.
-   */
+  /** Call `registerRoutes(app)` on every plugin implementing it; invoke before `start()`. */
   mountServiceRoutes(registry: ServiceRegistry): void {
     registry.mountRoutes(this.honoApp);
     this.logger.debug("Service plugin routes mounted");
   }
 
-  /**
-   * Register a webhook route.
-   */
   registerWebhook(path: string, methods: string[], handler: WebhookHandler): void {
     this.webhookRoutes.set(path, {
       path,
@@ -177,17 +154,11 @@ export class HttpServer {
     this.logger.debug({ path, methods }, "Webhook route registered");
   }
 
-  /**
-   * Remove a webhook route.
-   */
   removeWebhook(path: string): void {
     this.webhookRoutes.delete(path);
     this.logger.debug({ path }, "Webhook route removed");
   }
 
-  /**
-   * Start the HTTP server.
-   */
   start(): void {
     this.server = Bun.serve({
       port: this.port,
@@ -196,9 +167,6 @@ export class HttpServer {
     this.logger.info({ port: this.port }, "HTTP server listening");
   }
 
-  /**
-   * Stop the HTTP server.
-   */
   stop(): void {
     this.eventStreamHub?.stop();
     this.eventStreamHub = null;
@@ -209,10 +177,7 @@ export class HttpServer {
     }
   }
 
-  /**
-   * Expose the underlying Hono app's fetch handler for direct use in tests
-   * without starting a real `Bun.serve()` listener.
-   */
+  /** Expose the Hono fetch handler for tests without a `Bun.serve()` listener. */
   get fetch(): (req: Request) => Response | Promise<Response> {
     return this.honoApp.fetch.bind(this.honoApp);
   }
@@ -241,15 +206,9 @@ export class HttpServer {
     );
   }
 
-  // -------------------------------------------------------------------------
-  // App builder
-  // -------------------------------------------------------------------------
-
   private buildApp(): Hono {
     const app = new Hono();
     const hasAuth = this.token.length > 0;
-
-    // ── Auth helper ─────────────────────────────────────────────────────────
 
     // biome-ignore lint/suspicious/noExplicitAny: Hono context type is parameterised; using any here is safe
     const isAuthorized = (c: Context<any>): boolean => {
@@ -282,15 +241,11 @@ export class HttpServer {
     return app;
   }
 
-  // ── Health probes (unauthenticated) ───────────────────────────────────────
-
   private registerHealthRoutes(app: Hono): void {
     app.get("/healthz", (c) => c.json({ status: "ok" }));
 
     app.get("/readyz", (c) => this.readinessResponse(c));
   }
-
-  // ── Webhooks (unauthenticated) ────────────────────────────────────────────
 
   private registerWebhookRoutes(app: Hono): void {
     app.all("/webhook/*", async (c) => {
@@ -338,13 +293,9 @@ export class HttpServer {
     });
   }
 
-  // ── API: Status ───────────────────────────────────────────────────────────
-
   private registerStatusRoutes(app: Hono): void {
     app.get("/api/status", (c) => this.readinessResponse(c));
   }
-
-  // ── API: Automations ──────────────────────────────────────────────────────
 
   private registerAutomationRoutes(app: Hono): void {
     app.get("/api/automations", (c) => {
@@ -407,8 +358,7 @@ export class HttpServer {
       return c.json({ name, source: result.source });
     });
 
-    // Both endpoints 404 for an unknown automation; a known automation that has
-    // never run reports an empty history (the getters return null only for "not found").
+    // Getter null means "not found"; a known automation with no runs returns empty.
     app.get("/api/automations/:name/history", (c) => {
       if (!this.automationManager) return c.json({ error: "Not available" }, 503);
       const name = decodeURIComponent(c.req.param("name"));
@@ -505,11 +455,7 @@ export class HttpServer {
     });
   }
 
-  // ── API: State, logs, events ──────────────────────────────────────────────
-
   private registerStateAndLogRoutes(app: Hono): void {
-    // ── API: State ──────────────────────────────────────────────────────────
-
     app.get("/api/state", (c) => {
       if (!this.stateManager) return c.json({ error: "Not available" }, 503);
       const state: Record<string, unknown> = {};
@@ -557,8 +503,6 @@ export class HttpServer {
       return c.json({ key, deleted: existed });
     });
 
-    // ── API: Logs ───────────────────────────────────────────────────────────
-
     app.get("/api/logs", (c) => {
       if (!this.logBuffer) return c.json({ error: "Not available" }, 503);
 
@@ -579,22 +523,13 @@ export class HttpServer {
       return c.json({ entries, count: entries.length });
     });
 
-    // ── API: Realtime event stream ─────────────────────────────────────────
-
     app.get("/api/events", (c) => {
       if (!this.eventStreamHub) return c.json({ error: "Not available" }, 503);
       return this.eventStreamHub.open();
     });
   }
 
-  // ── API: Device catalog, room assignment, visibility ─────────────────────
-
   private registerDeviceRoutes(app: Hono): void {
-    // ── API: Unified device catalog ───────────────────────────────────────────
-    //
-    // `GET /api/devices` and `/api/devices/:friendlyName` are removed; the unified
-    // endpoints below serve the same data from different paths.
-
     app.get("/api/devices", (c) => c.json({ error: "Removed — use /api/device-catalog" }, 410));
     app.get("/api/devices/:friendlyName", (c) =>
       c.json({ error: "Removed — use /api/device-catalog" }, 410),
@@ -621,8 +556,7 @@ export class HttpServer {
       return c.json(device);
     });
 
-    // Issue a command to a single device. Validation happens inside
-    // `DeviceSource.command()`, so every dispatch path is validated identically.
+    // Validation lives in `DeviceSource.command()`, so every dispatch path is validated identically.
     app.post("/api/device-catalog/:qualifiedId/command", async (c) => {
       if (!this.deviceSources) return c.json({ error: "Not available" }, 503);
 
@@ -651,8 +585,7 @@ export class HttpServer {
       }
     });
 
-    // Assign/unassign a device's room, addressed by qualified identifier and
-    // served under device-catalog since a device belongs to at most one room.
+    // A device belongs to at most one room, so assignment is served under device-catalog.
     app.put("/api/device-catalog/:qualifiedId/room", async (c) => {
       if (!this.roomManager) return c.json({ error: "Not available" }, 503);
       const qualifiedId = decodeURIComponent(c.req.param("qualifiedId"));
@@ -678,11 +611,7 @@ export class HttpServer {
       return c.json({ qualifiedId, roomId: null });
     });
 
-    // ── API: Device visibility ─────────────────────────────────────────────
-    //
-    // A device's hidden flag, addressed by qualified identifier. Idempotent in
-    // both directions and settable even for an unknown qualified id.
-
+    // Hidden flag is idempotent in both directions and settable even for an unknown id.
     app.put("/api/device-catalog/:qualifiedId/hidden", (c) => {
       if (!this.deviceVisibility) return c.json({ error: "Not available" }, 503);
       const qualifiedId = decodeURIComponent(c.req.param("qualifiedId"));
@@ -698,20 +627,14 @@ export class HttpServer {
     });
   }
 
-  // ── API: Rooms ────────────────────────────────────────────────────────────
-
   private registerRoomRoutes(app: Hono): void {
-    //
-    // User-defined rooms grouping devices across every device source.
-
     app.get("/api/rooms", (c) => {
       if (!this.roomManager) return c.json({ error: "Not available" }, 503);
       const rooms = this.roomManager.listRooms();
       return c.json({ rooms, count: rooms.length });
     });
 
-    // Must be registered before "/api/rooms/:id" so the literal segment
-    // "unassigned" is never captured as a room id.
+    // Must precede "/api/rooms/:id" so "unassigned" is never captured as a room id.
     app.get("/api/rooms/unassigned", (c) => {
       if (!this.roomManager) return c.json({ error: "Not available" }, 503);
       const devices = this.roomManager.getUnassignedDevices();
@@ -761,8 +684,7 @@ export class HttpServer {
       return c.json({ id, deleted: true });
     });
 
-    // Issue one command to every room member whose capabilities permit the
-    // property. Best-effort: a member's failure never aborts the batch.
+    // Best-effort: a member's failure never aborts the batch.
     app.post("/api/rooms/:id/command", async (c) => {
       if (!this.roomManager || !this.deviceSources) {
         return c.json({ error: "Not available" }, 503);
@@ -798,13 +720,8 @@ export class HttpServer {
     });
   }
 
-  // ── API: Walls ────────────────────────────────────────────────────────────
-
   private registerWallRoutes(app: Hono): void {
-    //
-    // Named wall profiles for the full-bleed wall surface, addressed by name;
-    // the config is validated on write inside `WallManager`.
-
+    // Config is validated on write inside `WallManager`.
     app.get("/api/walls", (c) => {
       if (!this.wallManager) return c.json({ error: "Not available" }, 503);
       const walls = this.wallManager.listWalls();
@@ -894,23 +811,11 @@ export class HttpServer {
     });
   }
 
-  // ── API: Energy and weather ──────────────────────────────────────────────
-
   private registerEnergyAndWeatherRoutes(app: Hono): void {
-    // ── API: Energy ─────────────────────────────────────────────────────────
-    //
-    // The aggregated home energy view. `503` is purely defensive — the engine
-    // always wires the aggregator.
-
     app.get("/api/energy", (c) => {
       if (!this.energyAggregator) return c.json({ error: "Not available" }, 503);
       return c.json(this.energyAggregator.snapshot());
     });
-
-    // ── API: Weather ────────────────────────────────────────────────────────
-    //
-    // Current conditions and forecast; the location comes from the client or the
-    // configured default.
 
     app.get("/api/weather", async (c) => {
       if (!this.weatherService) {
@@ -944,10 +849,7 @@ export class HttpServer {
     });
   }
 
-  /**
-   * Resolve a weather request's location: the client coordinates when both are
-   * present and in range, else the configured default, else `null`.
-   */
+  /** Resolve client coordinates when both are valid, else the default, else `null`. */
   private resolveWeatherLocation(
     latParam: string | undefined,
     lonParam: string | undefined,
@@ -974,10 +876,7 @@ export class HttpServer {
     return { latitude, longitude };
   }
 
-  /**
-   * Parse the `days` query param into a positive integer, or `null` when it
-   * is absent or malformed so the configured default applies.
-   */
+  /** Parse `days` into a positive integer, or `null` when absent/malformed. */
   private parseForecastDays(daysParam: string | undefined): number | null {
     if (daysParam === undefined) return null;
     const days = Number.parseInt(daysParam, 10);
@@ -985,10 +884,7 @@ export class HttpServer {
     return days;
   }
 
-  /**
-   * Dispatch one room batch member, mapping capability support and the
-   * source-neutral dispatch outcome to the wire outcome.
-   */
+  /** Dispatch one batch member, mapping capability support and outcome to the wire outcome. */
   private async dispatchRoomMember(
     qualifiedId: string,
     capabilities: Capability[] | null,
