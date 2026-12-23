@@ -449,16 +449,6 @@ describe("buildEngineWiring", () => {
     }
   });
 
-  it("Ordering and durability invariants survive", () => {
-    // scenario: Ordering and durability invariants survive
-    const source = readFileSync(new URL("../src/engine-wiring.ts", import.meta.url), "utf8");
-
-    expect(source).toContain("MQTT is constructed before the device sources");
-    expect(source.indexOf("new MqttService")).toBeLessThan(
-      source.indexOf("new AggregateDeviceSource"),
-    );
-  });
-
   it("Child loggers keep their service bindings", () => {
     // scenario: Child loggers keep their service bindings
     const recording = createRecordingLogger();

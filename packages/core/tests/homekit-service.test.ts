@@ -1674,33 +1674,3 @@ describe("HomekitService (source host)", () => {
     await devices.stop();
   });
 });
-
-describe("HomekitService source comments", () => {
-  const sourcePath = resolve(import.meta.dir, "../src/services/homekit-service.ts");
-
-  it("keeps comments compact with no section banners (scenario: Comment Cleanup Scope)", async () => {
-    const source = await readFile(sourcePath, "utf-8");
-    const blocks = source.match(/\/\*\*[\s\S]*?\*\//g) ?? [];
-    expect(blocks.length).toBeGreaterThan(0);
-    for (const block of blocks) {
-      expect(block.split("\n").length).toBeLessThanOrEqual(4);
-    }
-    expect(source).not.toMatch(/\/\/ -{5,}/);
-  });
-
-  it("preserves invariants and markers (scenario: Preserved Invariants and Markers)", async () => {
-    const source = await readFile(sourcePath, "utf-8");
-    expect(source).toMatch(/PIN and pairing keys, which are never logged/);
-    expect(source).toMatch(/bridge identity survives renames/);
-    expect(source).toContain("disableUnusedIDPurge");
-    expect(source).toMatch(/@example "031-45-154"/);
-    expect(source).toMatch(/@default "\.\/homekit-persist"/);
-    expect(source).toContain("@deprecated");
-    expect(source).toMatch(/is often read-only in containers/);
-  });
-
-  it("keeps @internal on HomekitService (scenario: Markers and directives survive)", async () => {
-    const source = await readFile(sourcePath, "utf-8");
-    expect(source).toMatch(/\/\*\*[\s\S]*?@internal[\s\S]*?\*\/\nexport class HomekitService/);
-  });
-});

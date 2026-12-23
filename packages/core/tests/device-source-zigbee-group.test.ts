@@ -54,7 +54,11 @@ const COLOR: Capability = {
   range: { min: 150, max: 500 },
 };
 
-/** Raw Zigbee2MQTT `exposes` fixtures — the wire shape `DeviceRegistry` maps on arrival. */
+/**
+ * Raw Zigbee2MQTT `exposes` fixtures — the wire shape `DeviceRegistry`
+ * maps into the `Capability` vocabulary on arrival, matching
+ * `STATE_EXPOSE` in `tests/device-source-zigbee.test.ts`.
+ */
 const RAW_ON_OFF = {
   type: "binary",
   name: "state",
@@ -123,6 +127,10 @@ function createMockMqtt() {
 
   return { mqtt, emit, publishToDeviceCalls };
 }
+
+// ---------------------------------------------------------------------------
+// Pure functions: capability intersection
+// ---------------------------------------------------------------------------
 
 describe("intersectCapabilities", () => {
   it("yields the same capabilities for identical members", () => {
@@ -201,6 +209,10 @@ describe("intersectCapabilities", () => {
   });
 });
 
+// ---------------------------------------------------------------------------
+// Pure functions: state derivation
+// ---------------------------------------------------------------------------
+
 describe("deriveGroupState", () => {
   const capabilities = [ON_OFF, BRIGHTNESS];
 
@@ -234,6 +246,10 @@ describe("deriveGroupState", () => {
     expect(state).not.toHaveProperty("brightness");
   });
 });
+
+// ---------------------------------------------------------------------------
+// ZigbeeGroupDeviceSource
+// ---------------------------------------------------------------------------
 
 describe("ZigbeeGroupDeviceSource", () => {
   let mqttMock: ReturnType<typeof createMockMqtt>;
@@ -461,6 +477,10 @@ describe("ZigbeeGroupDeviceSource", () => {
     expect(seen).toHaveLength(0);
   });
 
+  // -------------------------------------------------------------------------
+  // Durable device state store
+  // -------------------------------------------------------------------------
+
   it("records a derived group observation into the durable store", () => {
     const store = new DeviceStateStore(logger, { persist: false });
     const withStore = new ZigbeeGroupDeviceSource(registry, mqttMock.mqtt, logger, store);
@@ -507,7 +527,8 @@ describe("ZigbeeGroupDeviceSource", () => {
     withStore.start();
 
     const group = withStore.get("5");
-    // Any member on reports on; brightness averages members that are on.
+    // Derived from the seeded member values: any member on reports on, brightness from the
+    // members that are on.
     expect(group?.state).toEqual({ state: "ON", brightness: 120 });
     // A group is only as fresh as its stalest member.
     expect(group?.observation).toEqual({

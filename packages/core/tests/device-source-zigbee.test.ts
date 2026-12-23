@@ -47,7 +47,11 @@ function makeDevice(
   };
 }
 
-/** A raw Zigbee2MQTT `binary` expose for `state`, in the shape `DeviceRegistry.mapExposes()` expects. */
+/**
+ * A raw Zigbee2MQTT `binary` expose for the `state` property, in the shape
+ * `DeviceRegistry.mapExposes()` expects on the wire — not the already-mapped
+ * `Capability` vocabulary, which the registry derives from this itself.
+ */
 const STATE_EXPOSE = {
   type: "binary",
   name: "state",
@@ -268,6 +272,10 @@ describe("ZigbeeDeviceSource", () => {
 
     expect(seen).toHaveLength(0);
   });
+
+  // -------------------------------------------------------------------------
+  // Durable device state store
+  // -------------------------------------------------------------------------
 
   it("records a state-change observation into the durable store", () => {
     const store = new DeviceStateStore(logger, { persist: false });

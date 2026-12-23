@@ -138,6 +138,7 @@ describe("LogBuffer", () => {
       }
       const result = big.query();
       expect(result).toHaveLength(50);
+      // Should be the last 50
       expect(result[0].msg).toBe("msg-30");
       expect(result[49].msg).toBe("msg-79");
     });
@@ -169,13 +170,18 @@ describe("LogBuffer", () => {
     });
   });
 
+  // ---------------------------------------------------------------------------
+  // Subscription
+  // ---------------------------------------------------------------------------
+
   describe("subscribe", () => {
     it("delivers each newly-stored entry to a subscriber", async () => {
       const received: string[] = [];
       buffer.subscribe((e) => received.push(e.msg));
 
       buffer.write(entry({ msg: "hello" }));
-      // Deferred past write(); give the event loop a turn.
+      // Notification is deferred past write() (5.0a) — give the event loop a
+      // turn to run it.
       await new Promise((resolve) => setImmediate(resolve));
 
       expect(received).toEqual(["hello"]);
@@ -198,7 +204,8 @@ describe("LogBuffer", () => {
       });
 
       buffer.write(entry());
-      // Listener runs on setImmediate, after write() has returned.
+      // Listener runs on a later turn (setImmediate), so it must not have
+      // fired synchronously by the time write() has returned.
       expect(invoked).toBe(false);
     });
 
@@ -214,6 +221,7 @@ describe("LogBuffer", () => {
       buffer.write(entry({ msg: "after" }));
       await new Promise((resolve) => setImmediate(resolve));
 
+      // Nothing further delivered.
       expect(received).toEqual(["before"]);
     });
 
@@ -227,13 +235,16 @@ describe("LogBuffer", () => {
       buffer.write(entry({ msg: "hello" }));
       await new Promise((resolve) => setImmediate(resolve));
 
+      // Storage unaffected.
       expect(buffer.query()).toHaveLength(1);
+      // The other, non-throwing listener still received it.
       expect(received).toEqual(["hello"]);
     });
 
     it("does not schedule notification when there are no subscribers", () => {
-      // Exercises the `listeners.size > 0` guard so a busy logger with nobody
-      // watching does not pay for a setImmediate per write.
+      // No assertion beyond "does not throw" — this exercises the
+      // `listeners.size > 0` guard so a busy logger with nobody watching
+      // does not pay for a setImmediate per write.
       expect(() => buffer.write(entry())).not.toThrow();
     });
   });
