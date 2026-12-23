@@ -61,7 +61,9 @@
     // Gate type -> script/target name looked up in package.json, Makefile, justfile, Taskfile.
     "scripts": { "format": "format:check", "lint": "check:ci", "types": "typecheck", "test": "test", "testAffected": "test:affected" },
     // Repo name -> gate type -> literal command; wins over scripts and profile defaults.
-    "overrides": {},
+    // The test:affected script's trailing paths become Bun test filters; the literal
+    // override omits them and lets `--changed` resolve related suites from git state.
+    "overrides": { "ts-ha": { "testAffected": "bun test --conditions=development --changed" } },
     // Detected stack gates: iOS compile and generated-artifact drift. Edit or remove freely.
     "extra": []
   },
